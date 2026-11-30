@@ -13,10 +13,7 @@ console.log("--------------------------------------");
 console.log("Database:", databasePath);
 
 try {
-    // ------------------------------------------
-    // VERIFY EXISTING DATABASE TABLES
-    // ------------------------------------------
-
+    
     const requiredTables = [
         "users",
         "transactions",
@@ -40,10 +37,7 @@ try {
 
     console.log("Existing database tables verified.");
 
-    // ------------------------------------------
-    // CREATE NOTIFICATIONS TABLE
-    // ------------------------------------------
-
+    
     const createNotificationsTable = db.transaction(() => {
 
         db.exec(`
@@ -142,10 +136,7 @@ try {
             )
         `);
 
-        // --------------------------------------
-        // CREATE DATABASE INDEXES
-        // --------------------------------------
-
+        
         db.exec(`
             CREATE INDEX IF NOT EXISTS
             idx_notifications_user_status
@@ -196,12 +187,9 @@ try {
         `);
     });
 
-    // Execute the migration atomically.
     createNotificationsTable();
 
-    // ------------------------------------------
-    // VERIFY MIGRATION
-    // ------------------------------------------
+   
 
     const notificationColumns = db.prepare(`
         PRAGMA table_info(notifications)

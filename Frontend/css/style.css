@@ -1604,9 +1604,7 @@ body.app-page {
     font-size: 11px;
 }
 
-/* ==================================================
-   NOTIFICATION CENTRE
-   ================================================== */
+
 
 /* Sidebar notification unread badge */
 
@@ -2736,11 +2734,8 @@ body.app-page {
         margin-top: 9px;
     }
 }
-/* =========================================================
-   NOTIFICATION CENTRE — LAYOUT AND SIDEBAR ICON FIX
-   ========================================================= */
 
-/* Keep the notification card within the available content width */
+
 .notification-card,
 .notification-item {
     width: 100%;
@@ -2749,7 +2744,7 @@ body.app-page {
     overflow: hidden;
 }
 
-/* Arrange notification content into balanced columns */
+
 .notification-card {
     display: grid;
     grid-template-columns:
@@ -2762,7 +2757,7 @@ body.app-page {
     padding: 24px;
 }
 
-/* Prevent content from forcing columns beyond their width */
+
 .notification-card > *,
 .notification-item > * {
     min-width: 0;
@@ -2778,7 +2773,7 @@ body.app-page {
     word-break: normal;
 }
 
-/* Financial information should use a proper four-column grid */
+
 .notification-financial-details {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2789,7 +2784,7 @@ body.app-page {
     box-sizing: border-box;
 }
 
-/* Keep each financial item vertically organised */
+
 .notification-financial-details > *,
 .notification-detail {
     min-width: 0;
@@ -2798,7 +2793,6 @@ body.app-page {
     gap: 6px;
 }
 
-/* Separate financial labels from their values */
 .notification-financial-details strong,
 .notification-detail strong {
     display: block;
@@ -2806,14 +2800,14 @@ body.app-page {
     line-height: 1.5;
 }
 
-/* Keep verification information readable */
+
 .notification-financial-details p,
 .notification-detail p {
     margin: 0;
     line-height: 1.5;
 }
 
-/* Stack action buttons neatly */
+/* Stack action buttons*/
 .notification-actions {
     display: flex;
     flex-direction: column;
@@ -2827,7 +2821,7 @@ body.app-page {
     white-space: normal;
 }
 
-/* Make the notification sidebar icon match the other line icons */
+
 .notification-nav-link > span:first-child {
     display: inline-flex;
     align-items: center;
@@ -2840,7 +2834,7 @@ body.app-page {
     color: inherit;
 }
 
-/* Replace the yellow emoji with a simple outline bell */
+
 .notification-nav-link > span:first-child::before {
     content: "";
     display: block;
@@ -2902,9 +2896,6 @@ body.app-page {
         width: 100%;
     }
 }
-/* =========================================================
-   SMART MATATU — NOTIFICATION CENTRE FINAL LAYOUT
-   ========================================================= */
 
 /* Main notification card */
 .notification-card {
@@ -2960,7 +2951,6 @@ body.app-page {
     min-width: 0;
 }
 
-/* Financial details — contained horizontal scrolling */
 .notification-card .notification-financial-details {
     grid-column: 2;
     grid-row: 1 / 4;
@@ -3107,7 +3097,7 @@ body.app-page {
     font-size: 16px !important;
     font-weight: 600 !important;
 }
-/* Match Notifications sidebar label to Dashboard */
+
 .sidebar-navigation a.notification-nav-link,
 .sidebar-nav a.notification-nav-link {
     font-family: "Segoe UI", Arial, sans-serif !important;
@@ -3116,16 +3106,13 @@ body.app-page {
     line-height: 20.8px !important;
 }
 
-/* Keep the notification text consistent */
+
 .notification-nav-link > span:nth-child(2) {
     font-size: 13px !important;
     font-weight: 500 !important;
     line-height: 20.8px !important;
 }
-/* =====================================================
-   ROUTE MANAGEMENT SIDEBAR LINK
-   Match existing sidebar typography
-===================================================== */
+
 
 .sidebar-navigation a#routes-navigation-link,
 .sidebar-nav a#routes-navigation-link {

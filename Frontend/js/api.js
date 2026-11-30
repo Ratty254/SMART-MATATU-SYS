@@ -3,9 +3,7 @@ const API_BASE = "http://localhost:3000/api";
 window.API_BASE = API_BASE;
 
 
-// =====================================================
-// AUTHENTICATION AND SESSION MANAGEMENT
-// =====================================================
+
 
 function getAuthToken() {
     return sessionStorage.getItem("token");
@@ -51,9 +49,6 @@ function removeCurrentUser() {
 }
 
 
-// =====================================================
-// API ERROR HANDLING
-// =====================================================
 
 class APIError extends Error {
 
@@ -67,9 +62,6 @@ class APIError extends Error {
 }
 
 
-// =====================================================
-// CENTRAL API REQUEST HANDLER
-// =====================================================
 
 async function apiRequest(endpoint, options = {}) {
 
@@ -177,9 +169,6 @@ async function apiRequest(endpoint, options = {}) {
 }
 
 
-// =====================================================
-// TRANSACTION MANAGEMENT
-// =====================================================
 
 async function getTransactions() {
 
@@ -210,21 +199,7 @@ async function createTransaction(transactionData) {
 }
 
 
-// =====================================================
-// NOTIFICATION MANAGEMENT
-// =====================================================
 
-/**
- * Retrieve notifications belonging to the logged-in user.
- *
- * Supported filters:
- * - status: unread, read, acknowledged, investigating, resolved
- * - severity: low, medium, high, critical
- * - limit: 1 to 200
- *
- * Example:
- * getNotifications({ status: "unread", limit: 50 })
- */
 
 async function getNotifications(filters = {}) {
 
@@ -305,10 +280,7 @@ async function getNotifications(filters = {}) {
 }
 
 
-/**
- * Retrieve the unread notification count
- * for the currently authenticated user.
- */
+
 
 async function getUnreadNotificationCount() {
 
@@ -323,9 +295,6 @@ async function getUnreadNotificationCount() {
 }
 
 
-/**
- * Mark an individual notification as read.
- */
 
 async function markNotificationAsRead(notificationId) {
 
@@ -346,15 +315,6 @@ async function markNotificationAsRead(notificationId) {
 }
 
 
-/**
- * Update the status of an individual notification.
- *
- * Supported statuses:
- * - read
- * - acknowledged
- * - investigating
- * - resolved
- */
 
 async function updateNotificationStatus(notificationId, status) {
 
@@ -395,9 +355,6 @@ async function updateNotificationStatus(notificationId, status) {
 }
 
 
-// =====================================================
-// ROUTE MANAGEMENT
-// =====================================================
 
 async function getRoutes() {
 
@@ -463,9 +420,6 @@ async function updateRouteVerification(routeId, verificationStatus) {
 }
 
 
-// =====================================================
-// USER PROFILE MANAGEMENT
-// =====================================================
 
 async function getMyProfile() {
 
@@ -490,9 +444,6 @@ async function updateMyProfile(profileData) {
 }
 
 
-// =====================================================
-// USER MANAGEMENT
-// =====================================================
 
 async function getUsers() {
 
@@ -540,9 +491,6 @@ async function deleteUser(userId) {
 }
 
 
-// =====================================================
-// FORMATTING UTILITIES
-// =====================================================
 
 function formatMoney(amount) {
 
@@ -603,9 +551,7 @@ function formatDateTime(dateValue) {
 }
 
 
-// =====================================================
-// MESSAGE DISPLAY UTILITIES
-// =====================================================
+
 
 function showMessage(element, message, type = "info") {
 
@@ -632,9 +578,6 @@ function clearMessage(element) {
 }
 
 
-// =====================================================
-// PUBLIC API
-// =====================================================
 
 window.SmartMatatuAPI = {
 
@@ -689,9 +632,7 @@ window.SmartMatatuAPI = {
 };
 
 
-// =====================================================
-// MODULE INITIALIZATION
-// =====================================================
+
 
 console.log("Smart Matatu API module loaded successfully.");
 console.log("Backend API:", API_BASE);

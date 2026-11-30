@@ -59,9 +59,7 @@
     };
 
 
-    // --------------------------------------------------
-    // GENERAL HELPERS
-    // --------------------------------------------------
+    
 
     function getValue(notification, keys, fallback = "") {
 
@@ -237,9 +235,7 @@
     }
 
 
-    // --------------------------------------------------
-    // MESSAGE HANDLING
-    // --------------------------------------------------
+   
 
     function showMessage(message, type = "info") {
 
@@ -280,10 +276,6 @@
 
     }
 
-
-    // --------------------------------------------------
-    // SUMMARY STATISTICS
-    // --------------------------------------------------
 
     async function updateSummary() {
 
@@ -334,10 +326,7 @@
         }
 
 
-        // Retrieve the actual unread count from the backend.
-        // This count may be larger than the notifications
-        // currently displayed on this page.
-
+        
         try {
 
             const unreadTotal =
@@ -374,9 +363,6 @@
     }
 
 
-    // --------------------------------------------------
-    // FILTERING
-    // --------------------------------------------------
 
     function matchesActiveFilter(notification) {
 
@@ -546,9 +532,7 @@
     }
 
 
-    // --------------------------------------------------
-    // DOM ELEMENT HELPERS
-    // --------------------------------------------------
+
 
     function createElement(tag, className, text = "") {
 
@@ -595,9 +579,6 @@
     }
 
 
-    // --------------------------------------------------
-    // FINANCIAL DETAILS
-    // --------------------------------------------------
 
     function createFinancialDetails(notification) {
 
@@ -699,9 +680,7 @@
     }
 
 
-    // --------------------------------------------------
-    // NOTIFICATION ACTION BUTTONS
-    // --------------------------------------------------
+    
 
     function createActionButton(label, action, notificationId) {
 
@@ -819,9 +798,6 @@
     }
 
 
-    // --------------------------------------------------
-    // CREATE NOTIFICATION CARD
-    // --------------------------------------------------
 
     function createNotificationCard(notification) {
 
@@ -968,13 +944,12 @@
         }
 
 
-        // FINANCIAL DETAILS
 
         const financialDetails =
             createFinancialDetails(notification);
 
 
-        // ACTIONS
+        
 
         const actions = createActions(notification);
 
@@ -995,9 +970,7 @@
     }
 
 
-    // --------------------------------------------------
-    // RENDER NOTIFICATIONS
-    // --------------------------------------------------
+    
 
     function renderNotifications(notifications) {
 
@@ -1068,9 +1041,6 @@
     }
 
 
-    // --------------------------------------------------
-    // LOAD NOTIFICATIONS
-    // --------------------------------------------------
 
     async function loadNotifications() {
 
@@ -1115,7 +1085,7 @@
                 : [];
 
 
-            // Newest notifications first.
+            
 
             allNotifications.sort((a, b) => {
 
@@ -1194,10 +1164,6 @@
     }
 
 
-    // --------------------------------------------------
-    // UPDATE NOTIFICATION STATUS
-    // --------------------------------------------------
-
     async function updateNotification(notificationId, newStatus) {
 
         if (!notificationId) {
@@ -1251,9 +1217,7 @@
     }
 
 
-    // --------------------------------------------------
-    // VIEW TRANSACTION
-    // --------------------------------------------------
+   
 
     function viewTransaction(transactionId) {
 
@@ -1272,9 +1236,7 @@
     }
 
 
-    // --------------------------------------------------
-    // EVENT LISTENERS
-    // --------------------------------------------------
+    
 
     function initializeEventListeners() {
 
@@ -1315,7 +1277,7 @@
         });
 
 
-        // Event delegation for notification actions.
+    
 
         elements.list?.addEventListener(
             "click",
@@ -1377,9 +1339,7 @@
     }
 
 
-    // --------------------------------------------------
-    // INITIALIZATION
-    // --------------------------------------------------
+   
 
     function initializeNotificationsPage() {
 
@@ -1396,7 +1356,7 @@
     );
 
 
-    // Public interface for testing and future integration.
+
 
     window.SmartMatatuNotifications = {
 
