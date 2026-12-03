@@ -17,8 +17,7 @@
     ];
 
     const ADMIN_ONLY_PAGES = [
-        "users.html",
-        "routes.html"
+        "users.html"
     ];
 
     const PAGE_LINKS = {
@@ -268,7 +267,7 @@
 
     
     // ROUTE MANAGEMENT NAVIGATION
-    // ADMIN ONLY
+    // AVAILABLE TO AUTHENTICATED ROLES
     
 
     function configureRouteNavigation() {
@@ -289,9 +288,7 @@
 
         const session = getSession();
 
-        const isAdmin =
-            session.user &&
-            session.user.role === "admin";
+        const hasAuthenticatedUser = Boolean(session.user);
 
 
         // Find an existing Route Management link.
@@ -375,8 +372,8 @@
         }
 
 
-        // Admin-only visibility.
-        routeLink.style.display = isAdmin ? "" : "none";
+        // Route directory is available to all authenticated roles.
+        routeLink.style.display = hasAuthenticatedUser ? "" : "none";
 
     }
 
@@ -665,14 +662,14 @@
         });
 
 
-        // Route Management: Admin only.
+        // Route Management: available to all authenticated roles.
         const routeLinks = document.querySelectorAll(
             '[href="routes.html"], [data-page="routes"]'
         );
 
         routeLinks.forEach(function (link) {
 
-            link.style.display = isAdmin ? "" : "none";
+            link.style.display = "";
 
         });
 

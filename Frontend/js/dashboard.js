@@ -1,6 +1,5 @@
 "use strict";
 
-
 (function () {
     const API = window.SmartMatatuAPI;
 
@@ -34,8 +33,6 @@
         routeCanvas: document.getElementById("route-transactions-chart")
     };
 
-    
-
     function getValue(transaction, possibleKeys, fallback = null) {
         for (const key of possibleKeys) {
             if (
@@ -46,7 +43,6 @@
                 return transaction[key];
             }
         }
-
         return fallback;
     }
 
@@ -76,7 +72,6 @@
                 "Other"
             )
         );
-
         return method.trim().toLowerCase();
     }
 
@@ -86,13 +81,10 @@
             ["dateTime", "date_time", "created_at", "transaction_date", "date"],
             null
         );
-
         if (!rawDate) {
             return null;
         }
-
         const date = new Date(rawDate);
-
         return Number.isNaN(date.getTime()) ? null : date;
     }
 
@@ -120,8 +112,9 @@
         );
     }
 
-    function isPaid(transaction) {
-        return getStatus(transaction).toLowerCase() === "paid";
+    function countsTowardRevenue(transaction) {
+        const status = getStatus(transaction).toLowerCase();
+        return (status === "paid" || status === "underpaid") && getAmount(transaction) > 0;
     }
 
     function formatCurrency(amount) {
@@ -132,39 +125,33 @@
         if (!date) {
             return "N/A";
         }
-
         return API.formatDateTime(date);
     }
 
-
-
     function showDashboardError(message) {
         console.error(message);
-
         if (typeof API.showMessage === "function") {
             const existingMessage = document.getElementById("dashboard-message");
-
             if (existingMessage) {
-                API.showMessage("dashboard-message", message, "error");
+                API.showMessage(existingMessage, message, "error");
             }
         }
     }
 
-    
     function calculateDashboardStatistics(transactions) {
-        const paidTransactions = transactions.filter(isPaid);
+        const validTransactions = transactions.filter(countsTowardRevenue);
 
-        const totalRevenue = paidTransactions.reduce(
+        const totalRevenue = validTransactions.reduce(
             (sum, transaction) => sum + getAmount(transaction),
             0
         );
 
-        const totalPassengers = paidTransactions.reduce(
+        const totalPassengers = validTransactions.reduce(
             (sum, transaction) => sum + getPassengers(transaction),
             0
         );
 
-        const totalTransactions = paidTransactions.length;
+        const totalTransactions = validTransactions.length;
 
         const averageFare = totalPassengers > 0
             ? totalRevenue / totalPassengers
@@ -182,8 +169,7 @@
         const statistics = calculateDashboardStatistics(transactions);
 
         if (elements.totalRevenue) {
-            elements.totalRevenue.textContent =
-                formatCurrency(statistics.totalRevenue);
+            elements.totalRevenue.textContent = formatCurrency(statistics.totalRevenue);
         }
 
         if (elements.totalTransactions) {
@@ -197,14 +183,11 @@
         }
 
         if (elements.averageFare) {
-            elements.averageFare.textContent =
-                formatCurrency(statistics.averageFare);
+            elements.averageFare.textContent = formatCurrency(statistics.averageFare);
         }
 
         updatePaymentMethodStatistics(transactions);
     }
-
-    
 
     function updatePaymentMethodStatistics(transactions) {
         const revenue = {
@@ -214,7 +197,7 @@
             other: 0
         };
 
-        transactions.filter(isPaid).forEach(transaction => {
+        transactions.filter(countsTowardRevenue).forEach(transaction => {
             const amount = getAmount(transaction);
             const method = getPaymentMethod(transaction);
 
@@ -230,30 +213,24 @@
         });
 
         if (elements.mpesaRevenue) {
-            elements.mpesaRevenue.textContent =
-                formatCurrency(revenue.mpesa);
+            elements.mpesaRevenue.textContent = formatCurrency(revenue.mpesa);
         }
 
         if (elements.cashRevenue) {
-            elements.cashRevenue.textContent =
-                formatCurrency(revenue.cash);
+            elements.cashRevenue.textContent = formatCurrency(revenue.cash);
         }
 
         if (elements.ussdRevenue) {
-            elements.ussdRevenue.textContent =
-                formatCurrency(revenue.ussd);
+            elements.ussdRevenue.textContent = formatCurrency(revenue.ussd);
         }
 
         if (elements.otherRevenue) {
-            elements.otherRevenue.textContent =
-                formatCurrency(revenue.other);
+            elements.otherRevenue.textContent = formatCurrency(revenue.other);
         }
     }
 
-    
     function renderRecentTransactions(transactions) {
         const tbody = elements.recentTransactionsBody;
-
         if (!tbody) {
             return;
         }
@@ -264,16 +241,14 @@
             .sort((a, b) => {
                 const dateA = getDate(a);
                 const dateB = getDate(b);
-
-                return (dateB?.getTime() || 0) -
-                    (dateA?.getTime() || 0);
+                return (dateB?.getTime() || 0) - (dateA?.getTime() || 0);
             })
             .slice(0, 8);
 
         if (recentTransactions.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" class="empty-state">
+                    <td colspan="7" class="empty-state">
                         No transactions have been recorded yet.
                     </td>
                 </tr>
@@ -286,7 +261,6 @@
 
             const values = [
                 getTransactionId(transaction),
-                getRouteName(transaction),
                 formatCurrency(getFare(transaction)),
                 getPassengers(transaction),
                 formatCurrency(getAmount(transaction)),
@@ -299,7 +273,7 @@
                 const cell = document.createElement("td");
                 cell.textContent = value;
 
-                if (index === 6) {
+                if (index === 5) {
                     const status = String(value).toLowerCase();
                     cell.classList.add("status-" + status);
                 }
@@ -311,14 +285,11 @@
         });
     }
 
-
-
     function groupRevenueByDate(transactions) {
         const grouped = {};
 
-        transactions.filter(isPaid).forEach(transaction => {
+        transactions.filter(countsTowardRevenue).forEach(transaction => {
             const date = getDate(transaction);
-
             if (!date) {
                 return;
             }
@@ -352,10 +323,8 @@
 
         revenueChart = new Chart(elements.revenueCanvas, {
             type: "line",
-
             data: {
                 labels: data.labels,
-
                 datasets: [{
                     label: "Revenue (KSh)",
                     data: data.values,
@@ -364,17 +333,14 @@
                     fill: false
                 }]
             },
-
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-
                 plugins: {
                     legend: {
                         display: true
                     }
                 },
-
                 scales: {
                     y: {
                         beginAtZero: true
@@ -384,7 +350,6 @@
         });
     }
 
-    
     function renderPaymentChart(transactions) {
         if (!elements.paymentCanvas || typeof Chart === "undefined") {
             console.warn("Payment chart canvas or Chart.js is unavailable.");
@@ -400,7 +365,7 @@
             "Other": 0
         };
 
-        transactions.filter(isPaid).forEach(transaction => {
+        transactions.filter(countsTowardRevenue).forEach(transaction => {
             const method = getPaymentMethod(transaction);
             const amount = getAmount(transaction);
 
@@ -425,20 +390,16 @@
 
         paymentChart = new Chart(elements.paymentCanvas, {
             type: "doughnut",
-
             data: {
                 labels: Object.keys(paymentTotals),
-
                 datasets: [{
                     label: "Revenue",
                     data: Object.values(paymentTotals)
                 }]
             },
-
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-
                 plugins: {
                     legend: {
                         position: "bottom"
@@ -448,7 +409,6 @@
         });
     }
 
-
     function renderRouteChart(transactions) {
         if (!elements.routeCanvas || typeof Chart === "undefined") {
             console.warn("Route chart canvas or Chart.js is unavailable.");
@@ -457,9 +417,8 @@
 
         const routeTotals = {};
 
-        transactions.filter(isPaid).forEach(transaction => {
+        transactions.filter(countsTowardRevenue).forEach(transaction => {
             const route = getRouteName(transaction);
-
             routeTotals[route] = (routeTotals[route] || 0) + 1;
         });
 
@@ -469,27 +428,22 @@
 
         routeChart = new Chart(elements.routeCanvas, {
             type: "bar",
-
             data: {
                 labels: Object.keys(routeTotals),
-
                 datasets: [{
                     label: "Transactions",
                     data: Object.values(routeTotals),
                     borderWidth: 1
                 }]
             },
-
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-
                 plugins: {
                     legend: {
                         display: false
                     }
                 },
-
                 scales: {
                     y: {
                         beginAtZero: true,
@@ -502,13 +456,12 @@
         });
     }
 
-    
     async function loadDashboard() {
         try {
             if (elements.recentTransactionsBody) {
                 elements.recentTransactionsBody.innerHTML = `
                     <tr>
-                        <td colspan="8" class="empty-state">
+                        <td colspan="7" class="empty-state">
                             Loading transactions...
                         </td>
                     </tr>
@@ -532,7 +485,6 @@
                 elements.lastUpdated.textContent =
                     "Last updated: " + new Date().toLocaleString("en-KE");
             }
-
         } catch (error) {
             console.error("Dashboard loading failed:", error);
 
@@ -543,7 +495,7 @@
             if (elements.recentTransactionsBody) {
                 elements.recentTransactionsBody.innerHTML = `
                     <tr>
-                        <td colspan="8" class="empty-state">
+                        <td colspan="7" class="empty-state">
                             Unable to load transactions. Please refresh the page.
                         </td>
                     </tr>
@@ -552,7 +504,6 @@
         }
     }
 
-    
     function initializeDashboard() {
         const refreshButton = document.getElementById("refresh-dashboard");
 
@@ -569,5 +520,4 @@
         loadDashboard,
         getTransactions: () => [...allTransactions]
     };
-
 })();

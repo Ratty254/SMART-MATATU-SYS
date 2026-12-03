@@ -7,7 +7,7 @@
 
     <meta
         name="description"
-        content="Record and manage matatu fare collections."
+        content="Record and manage matatu fare collections, trip fares, and M-Pesa payments."
     >
 
     <title>Fare Collection | Smart Matatu</title>
@@ -59,9 +59,19 @@
                     Fare Collection
                 </a>
 
+                <a href="routes.html" data-page="routes">
+                    <span>⇄</span>
+                    Route Management
+                </a>
+
                 <a href="transactions.html">
                     <span>⇄</span>
                     Transactions
+                </a>
+
+                <a href="notifications.html" data-page="notifications">
+                    <span>🔔</span>
+                    Notifications
                 </a>
 
                 <a href="revenue-reports.html">
@@ -116,15 +126,14 @@
 
             <div class="dashboard-content">
 
-                <!-- INTRODUCTION -->
                 <section class="dashboard-intro">
 
                     <div>
                         <h2>Record Passenger Payments</h2>
 
                         <p>
-                            Capture fare payments, passenger numbers
-                            and journey details.
+                            Set condition-based trip fares, capture passenger numbers,
+                            process M-Pesa payments, and log underpayment alerts.
                         </p>
                     </div>
 
@@ -145,7 +154,7 @@
                             <h2>New Fare Transaction</h2>
 
                             <p>
-                                Enter the journey and payment details.
+                                Enter trip condition/fare, journey stages, amount paid, and payment method.
                             </p>
                         </div>
                     </div>
@@ -154,7 +163,7 @@
 
                         <div class="form-section">
 
-                            <h3>Journey Information</h3>
+                            <h3>Journey & Trip Information</h3>
 
                             <div class="form-grid">
 
@@ -214,20 +223,39 @@
 
                                 </div>
 
+                                <div class="form-group">
+
+                                    <label for="fare-condition">
+                                        Trip / Fare Condition
+                                    </label>
+
+                                    <select
+                                        id="fare-condition"
+                                        name="fare_condition"
+                                    >
+                                        <option value="Standard">Standard Fare</option>
+                                        <option value="Peak Hour">Peak Hour / Rush</option>
+                                        <option value="Weather / Traffic">Weather / Traffic Delay</option>
+                                        <option value="Off-Peak">Off-Peak / Discounted</option>
+                                        <option value="Custom">Custom Condition</option>
+                                    </select>
+
+                                </div>
+
                             </div>
 
                         </div>
 
                         <div class="form-section">
 
-                            <h3>Fare Details</h3>
+                            <h3>Fare & Payment Amounts</h3>
 
                             <div class="form-grid">
 
                                 <div class="form-group">
 
                                     <label for="fare-amount">
-                                        Fare per Passenger (KSh)
+                                        Required Fare per Passenger (KSh)
                                     </label>
 
                                     <input
@@ -236,7 +264,7 @@
                                         name="fare"
                                         min="1"
                                         step="0.01"
-                                        placeholder="Enter fare"
+                                        placeholder="Enter required fare for this trip"
                                         required
                                     >
 
@@ -254,8 +282,41 @@
                                         name="passengers"
                                         min="1"
                                         step="1"
+                                        value="1"
                                         placeholder="Enter passenger quantity"
                                         required
+                                    >
+
+                                </div>
+
+                                <div class="form-group">
+
+                                    <label for="amount-paid">
+                                        Amount Paid / Collected (KSh)
+                                    </label>
+
+                                    <input
+                                        type="number"
+                                        id="amount-paid"
+                                        name="amount_received"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="Leave blank for full required total"
+                                    >
+
+                                </div>
+
+                                <div class="form-group" id="mpesa-phone-group">
+
+                                    <label for="mpesa-phone">
+                                        M-Pesa Phone Number (for M-Pesa)
+                                    </label>
+
+                                    <input
+                                        type="tel"
+                                        id="mpesa-phone"
+                                        name="mpesa_phone"
+                                        placeholder="0712345678 or 254712345678"
                                     >
 
                                 </div>
@@ -265,10 +326,10 @@
                             <div class="fare-total-panel">
 
                                 <div>
-                                    <span>Total Fare</span>
+                                    <span>Required Total Fare</span>
 
                                     <p>
-                                        Calculated automatically
+                                        Required fare × passengers (shortfalls trigger a Notification alert)
                                     </p>
                                 </div>
 
@@ -304,7 +365,7 @@
 
                                     <span class="payment-option-content">
                                         <strong>M-Pesa</strong>
-                                        <small>Mobile money</small>
+                                        <small>STK Push / Mobile money</small>
                                     </span>
 
                                 </label>
@@ -350,7 +411,7 @@
                             <div class="transaction-summary">
 
                                 <div>
-                                    <span>Fare per Passenger</span>
+                                    <span>Required Fare / Passenger</span>
                                     <strong id="summary-fare">
                                         KSh 0.00
                                     </strong>
@@ -371,7 +432,7 @@
                                 </div>
 
                                 <div class="summary-total">
-                                    <span>Amount to Collect</span>
+                                    <span>Required Total</span>
 
                                     <strong id="summary-total">
                                         KSh 0.00

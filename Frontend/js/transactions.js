@@ -1,6 +1,5 @@
 "use strict";
 
-
 (function () {
     const API = window.SmartMatatuAPI;
 
@@ -35,8 +34,6 @@
         transactionAverage: document.getElementById("transaction-average")
     };
 
-
-
     function getValue(transaction, keys, fallback = "") {
         for (const key of keys) {
             if (
@@ -47,7 +44,6 @@
                 return transaction[key];
             }
         }
-
         return fallback;
     }
 
@@ -70,21 +66,15 @@
     }
 
     function getFare(transaction) {
-        return Number(
-            getValue(transaction, ["fare", "fare_amount"], 0)
-        ) || 0;
+        return Number(getValue(transaction, ["fare", "fare_amount"], 0)) || 0;
     }
 
     function getPassengers(transaction) {
-        return Number(
-            getValue(transaction, ["passengers", "passenger_count"], 0)
-        ) || 0;
+        return Number(getValue(transaction, ["passengers", "passenger_count"], 0)) || 0;
     }
 
     function getTotal(transaction) {
-        return Number(
-            getValue(transaction, ["total", "amount", "total_amount"], 0)
-        ) || 0;
+        return Number(getValue(transaction, ["total", "amount", "total_amount"], 0)) || 0;
     }
 
     function getPaymentMethod(transaction) {
@@ -115,12 +105,12 @@
         }
 
         const date = new Date(value);
-
         return Number.isNaN(date.getTime()) ? null : date;
     }
 
-    function isPaid(transaction) {
-        return getStatus(transaction).toLowerCase() === "paid";
+    function countsTowardRevenue(transaction) {
+        const status = normalize(getStatus(transaction));
+        return (status === "paid" || status === "underpaid") && getTotal(transaction) > 0;
     }
 
     function formatCurrency(amount) {
@@ -129,11 +119,9 @@
 
     function formatTransactionDate(transaction) {
         const date = getDate(transaction);
-
         return date ? API.formatDateTime(date) : "N/A";
     }
 
-   
     function showMessage(message, type = "info") {
         if (!elements.message) {
             return;
@@ -160,25 +148,22 @@
         elements.message.className = "message-box";
     }
 
-   
-
     function updateStatistics(transactions) {
-        const paidTransactions = transactions.filter(isPaid);
+        const revenueTransactions = transactions.filter(countsTowardRevenue);
 
-        const totalRevenue = paidTransactions.reduce(
+        const totalRevenue = revenueTransactions.reduce(
             (sum, transaction) => sum + getTotal(transaction),
             0
         );
 
-        const totalPassengers = paidTransactions.reduce(
+        const totalPassengers = revenueTransactions.reduce(
             (sum, transaction) => sum + getPassengers(transaction),
             0
         );
 
-        const transactionCount = paidTransactions.length;
-
-        const averageTransaction = transactionCount > 0
-            ? totalRevenue / transactionCount
+        const countForAverage = revenueTransactions.length;
+        const averageTransaction = countForAverage > 0
+            ? totalRevenue / countForAverage
             : 0;
 
         if (elements.transactionCount) {
@@ -202,7 +187,6 @@
         }
     }
 
-    
     function normalize(value) {
         return String(value || "").trim().toLowerCase();
     }
@@ -216,7 +200,8 @@
             getTransactionId(transaction),
             getRoute(transaction),
             getPaymentMethod(transaction),
-            getStatus(transaction)
+            getStatus(transaction),
+            getValue(transaction, ["mpesa_receipt_number"], "")
         ];
 
         return searchableValues.some(value =>
@@ -229,8 +214,7 @@
             return true;
         }
 
-        return normalize(getPaymentMethod(transaction)) ===
-            normalize(selectedMethod);
+        return normalize(getPaymentMethod(transaction)) === normalize(selectedMethod);
     }
 
     function matchesStatus(transaction, selectedStatus) {
@@ -238,8 +222,7 @@
             return true;
         }
 
-        return normalize(getStatus(transaction)) ===
-            normalize(selectedStatus);
+        return normalize(getStatus(transaction)) === normalize(selectedStatus);
     }
 
     function matchesDateRange(transaction, startDate, endDate) {
@@ -251,7 +234,6 @@
 
         if (startDate) {
             const start = new Date(startDate + "T00:00:00");
-
             if (transactionDate < start) {
                 return false;
             }
@@ -259,7 +241,6 @@
 
         if (endDate) {
             const end = new Date(endDate + "T23:59:59.999");
-
             if (transactionDate > end) {
                 return false;
             }
@@ -280,7 +261,6 @@
                 "The start date cannot be later than the end date.",
                 "error"
             );
-
             return;
         }
 
@@ -294,7 +274,6 @@
         });
 
         clearMessage();
-
         renderTransactions(filteredTransactions);
         updateStatistics(filteredTransactions);
     }
@@ -321,14 +300,11 @@
         }
 
         clearMessage();
-
         filteredTransactions = [...allTransactions];
-
         renderTransactions(filteredTransactions);
         updateStatistics(filteredTransactions);
     }
 
-   
     function createTableCell(value) {
         const cell = document.createElement("td");
         cell.textContent = value;
@@ -345,9 +321,7 @@
         const sortedTransactions = [...transactions].sort((a, b) => {
             const dateA = getDate(a);
             const dateB = getDate(b);
-
-            return (dateB?.getTime() || 0) -
-                (dateA?.getTime() || 0);
+            return (dateB?.getTime() || 0) - (dateA?.getTime() || 0);
         });
 
         if (sortedTransactions.length === 0) {
@@ -402,7 +376,15 @@
         }
     }
 
-    
+    function applyQueryParamsIfPresent() {
+        const params = new URLSearchParams(window.location.search);
+        const txId = params.get("transaction_id");
+        if (txId && elements.search) {
+            elements.search.value = txId;
+            applyFilters();
+        }
+    }
+
     async function loadTransactions() {
         clearMessage();
 
@@ -424,21 +406,17 @@
         try {
             const response = await API.getTransactions();
 
-            allTransactions = Array.isArray(response)
-                ? response
-                : [];
-
+            allTransactions = Array.isArray(response) ? response : [];
             filteredTransactions = [...allTransactions];
 
             renderTransactions(filteredTransactions);
             updateStatistics(filteredTransactions);
+            applyQueryParamsIfPresent();
 
             if (elements.lastUpdated) {
                 elements.lastUpdated.textContent =
-                    "Last updated: " +
-                    new Date().toLocaleString("en-KE");
+                    "Last updated: " + new Date().toLocaleString("en-KE");
             }
-
         } catch (error) {
             console.error("Transaction loading failed:", error);
 
@@ -457,7 +435,6 @@
                     </tr>
                 `;
             }
-
         } finally {
             if (elements.refreshButton) {
                 elements.refreshButton.disabled = false;
@@ -466,57 +443,23 @@
         }
     }
 
-  
-
     function initializeEventListeners() {
-        elements.applyFilters?.addEventListener(
-            "click",
-            applyFilters
-        );
-
-        elements.clearFilters?.addEventListener(
-            "click",
-            clearFilters
-        );
-
-        elements.refreshButton?.addEventListener(
-            "click",
-            loadTransactions
-        );
-
+        elements.applyFilters?.addEventListener("click", applyFilters);
+        elements.clearFilters?.addEventListener("click", clearFilters);
+        elements.refreshButton?.addEventListener("click", loadTransactions);
         elements.search?.addEventListener("input", applyFilters);
-
-        elements.paymentFilter?.addEventListener(
-            "change",
-            applyFilters
-        );
-
-        elements.statusFilter?.addEventListener(
-            "change",
-            applyFilters
-        );
-
-        elements.dateFrom?.addEventListener(
-            "change",
-            applyFilters
-        );
-
-        elements.dateTo?.addEventListener(
-            "change",
-            applyFilters
-        );
+        elements.paymentFilter?.addEventListener("change", applyFilters);
+        elements.statusFilter?.addEventListener("change", applyFilters);
+        elements.dateFrom?.addEventListener("change", applyFilters);
+        elements.dateTo?.addEventListener("change", applyFilters);
     }
-
 
     function initializeTransactionsPage() {
         initializeEventListeners();
         loadTransactions();
     }
 
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeTransactionsPage
-    );
+    document.addEventListener("DOMContentLoaded", initializeTransactionsPage);
 
     window.SmartMatatuTransactions = {
         loadTransactions,
@@ -524,5 +467,4 @@
         clearFilters,
         getAllTransactions: () => [...allTransactions]
     };
-
 })();
