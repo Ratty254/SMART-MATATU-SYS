@@ -16,6 +16,11 @@
 
     const elements = {
         totalRevenue: document.getElementById("total-revenue"),
+        totalExpenses: document.getElementById("total-expenses"),
+        netProfit: document.getElementById("net-profit"),
+        profitMarginLabel: document.getElementById("profit-margin-label"),
+        activeFleetCount: document.getElementById("active-fleet-count"),
+        fleetStatusSummary: document.getElementById("fleet-status-summary"),
         totalTransactions: document.getElementById("total-transactions"),
         totalPassengers: document.getElementById("total-passengers"),
         averageFare: document.getElementById("average-fare"),
@@ -25,13 +30,35 @@
         ussdRevenue: document.getElementById("ussd-revenue"),
         otherRevenue: document.getElementById("other-revenue"),
 
+        fleetPnlBody: document.getElementById("dashboard-fleet-pnl-body"),
         recentTransactionsBody: document.getElementById("recent-transactions-body"),
         lastUpdated: document.getElementById("dashboard-last-updated"),
+        downloadReportBtn: document.getElementById("dashboard-download-report"),
 
         revenueCanvas: document.getElementById("revenue-trend-chart"),
         paymentCanvas: document.getElementById("payment-method-chart"),
         routeCanvas: document.getElementById("route-transactions-chart")
     };
+
+    function getAuthToken() {
+        return (
+            localStorage.getItem("token") ||
+            localStorage.getItem("authToken") ||
+            sessionStorage.getItem("token") ||
+            ""
+        );
+    }
+
+    async function fetchJsonWithAuth(url) {
+        const token = getAuthToken();
+        const response = await fetch(url, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        if (!response.ok) {
+            return null;
+        }
+        return response.json();
+    }
 
     function getValue(transaction, possibleKeys, fallback = null) {
         for (const key of possibleKeys) {
@@ -187,6 +214,66 @@
         }
 
         updatePaymentMethodStatistics(transactions);
+    }
+
+    function updateFinancialAndFleetSummary(financialSummary, fleetData) {
+        const kpis = financialSummary?.kpis || {};
+        const expenses = Number(kpis.total_expenses || 0);
+        const net = Number(kpis.net_profit || 0);
+        const margin = Number(kpis.profit_margin_pct || 0);
+
+        if (elements.totalExpenses) {
+            elements.totalExpenses.textContent = formatCurrency(expenses);
+        }
+
+        if (elements.netProfit) {
+            elements.netProfit.textContent = formatCurrency(net);
+        }
+
+        if (elements.profitMarginLabel) {
+            elements.profitMarginLabel.textContent = `Profit margin: ${margin.toFixed(1)}%`;
+        }
+
+        const vehicles = Array.isArray(fleetData?.vehicles) ? fleetData.vehicles : [];
+        const activeCount = vehicles.filter(v => v.status === "active").length;
+        const assignedCount = vehicles.filter(v => Boolean(v.assigned_route_id)).length;
+
+        if (elements.activeFleetCount) {
+            elements.activeFleetCount.textContent = `${activeCount} / ${vehicles.length}`;
+        }
+
+        if (elements.fleetStatusSummary) {
+            elements.fleetStatusSummary.textContent = `${assignedCount} linked to routes`;
+        }
+
+        if (elements.fleetPnlBody) {
+            const rows = Array.isArray(financialSummary?.by_vehicle) ? financialSummary.by_vehicle : [];
+            if (!rows.length) {
+                elements.fleetPnlBody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="empty-state">
+                            No fleet vehicles registered yet. Visit Fleet &amp; Routes to add vehicles.
+                        </td>
+                    </tr>
+                `;
+            } else {
+                elements.fleetPnlBody.innerHTML = rows
+                    .map(row => {
+                        const pnl = Number(row.net_profit || 0);
+                        const signClass = pnl >= 0 ? "status-paid" : "status-underpaid";
+                        return `
+                            <tr>
+                                <td><strong>${row.plate_number}</strong></td>
+                                <td>${row.assigned_route_name || "Unassigned"}</td>
+                                <td>${formatCurrency(row.revenue)}</td>
+                                <td>${formatCurrency(row.expenses)}</td>
+                                <td class="${signClass}"><strong>${formatCurrency(pnl)}</strong></td>
+                            </tr>
+                        `;
+                    })
+                    .join("");
+            }
+        }
     }
 
     function updatePaymentMethodStatistics(transactions) {
@@ -456,6 +543,29 @@
         });
     }
 
+    async function handleDownloadReport() {
+        try {
+            const token = getAuthToken();
+            const response = await fetch("/api/reports/financial/download", {
+                headers: token ? { Authorization: `Bearer ${token}` } : {}
+            });
+            if (!response.ok) {
+                throw new Error("Unable to download financial report.");
+            }
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `smart-matatu-report-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            showDashboardError(error.message || "Report download failed.");
+        }
+    }
+
     async function loadDashboard() {
         try {
             if (elements.recentTransactionsBody) {
@@ -468,13 +578,18 @@
                 `;
             }
 
-            const transactions = await API.getTransactions();
+            const [transactions, financialSummary, fleetData] = await Promise.all([
+                API.getTransactions(),
+                fetchJsonWithAuth("/api/analytics/financial-summary"),
+                fetchJsonWithAuth("/api/vehicles")
+            ]);
 
             allTransactions = Array.isArray(transactions)
                 ? transactions
                 : [];
 
             updateDashboardStatistics(allTransactions);
+            updateFinancialAndFleetSummary(financialSummary, fleetData);
             renderRecentTransactions(allTransactions);
 
             renderRevenueChart(allTransactions);
@@ -509,6 +624,10 @@
 
         if (refreshButton) {
             refreshButton.addEventListener("click", loadDashboard);
+        }
+
+        if (elements.downloadReportBtn) {
+            elements.downloadReportBtn.addEventListener("click", handleDownloadReport);
         }
 
         loadDashboard();

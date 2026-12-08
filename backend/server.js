@@ -17,6 +17,14 @@ if (!JWT_SECRET) {
     throw new Error("JWT_SECRET environment variable is required");
 }
 
+const hasLiveDarajaConfig = Boolean(
+    process.env.MPESA_CONSUMER_KEY &&
+    process.env.MPESA_CONSUMER_SECRET &&
+    process.env.MPESA_SHORTCODE &&
+    process.env.MPESA_PASSKEY &&
+    process.env.MPESA_CALLBACK_URL
+);
+
 const frontendDir = path.join(__dirname, "..", "frontend");
 const pagesDir = path.join(frontendDir, "pages");
 
@@ -107,6 +115,26 @@ function normalizePhoneNumber(phone) {
     return null;
 }
 
+function normalizePlateNumber(plate) {
+    if (typeof plate !== "string") return null;
+    const clean = plate.trim().toUpperCase().replace(/\s+/g, " ");
+    if (!/^[A-Z0-9 -]{4,15}$/.test(clean)) return null;
+    return clean;
+}
+
+function isValidDateString(value) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+
+function escapeCsvField(value) {
+    if (value === null || value === undefined) return "";
+    const str = String(value);
+    if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+}
+
 
 // TRANSACTIONS TABLE
 
@@ -130,6 +158,7 @@ addColumnIfMissing("transactions", "boarding_stage_id", "INTEGER");
 addColumnIfMissing("transactions", "alighting_stage_id", "INTEGER");
 addColumnIfMissing("transactions", "created_by_user_id", "INTEGER");
 addColumnIfMissing("transactions", "trip_id", "INTEGER");
+addColumnIfMissing("transactions", "vehicle_id", "INTEGER");
 addColumnIfMissing("transactions", "expected_total", "REAL");
 addColumnIfMissing("transactions", "amount_received", "REAL");
 addColumnIfMissing("transactions", "mpesa_receipt_number", "TEXT");
@@ -245,6 +274,35 @@ db.exec(`
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (sacco_id) REFERENCES saccos(id)
     )
+`);
+
+
+// FLEET MANAGEMENT TABLE (CONNECTED TO SACCOS & ROUTES)
+
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS vehicles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plate_number TEXT NOT NULL UNIQUE,
+        fleet_code TEXT UNIQUE,
+        sacco_id INTEGER NOT NULL,
+        assigned_route_id INTEGER,
+        assigned_conductor_id INTEGER,
+        model TEXT,
+        seat_capacity INTEGER NOT NULL DEFAULT 14,
+        status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'maintenance', 'inactive')),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (sacco_id) REFERENCES saccos(id),
+        FOREIGN KEY (assigned_route_id) REFERENCES routes(id) ON DELETE SET NULL,
+        FOREIGN KEY (assigned_conductor_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_vehicles_route
+        ON vehicles(assigned_route_id);
+
+    CREATE INDEX IF NOT EXISTS idx_vehicles_sacco_status
+        ON vehicles(sacco_id, status);
 `);
 
 
@@ -364,6 +422,7 @@ db.exec(`
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         trip_code TEXT NOT NULL UNIQUE,
         route_id INTEGER NOT NULL,
+        vehicle_id INTEGER,
         created_by_user_id INTEGER NOT NULL,
         assigned_conductor_user_id INTEGER,
         required_fare REAL,
@@ -374,10 +433,12 @@ db.exec(`
         started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         completed_at TEXT,
         FOREIGN KEY (route_id) REFERENCES routes(id),
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE SET NULL,
         FOREIGN KEY (created_by_user_id) REFERENCES users(id)
     )
 `);
 
+addColumnIfMissing("trips", "vehicle_id", "INTEGER REFERENCES vehicles(id)");
 addColumnIfMissing("trips", "assigned_conductor_user_id", "INTEGER");
 addColumnIfMissing("trips", "fare_condition", "TEXT NOT NULL DEFAULT 'Standard'");
 addColumnIfMissing("trips", "fare_notes", "TEXT");
@@ -403,6 +464,7 @@ if (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     trip_code TEXT NOT NULL UNIQUE,
                     route_id INTEGER NOT NULL,
+                    vehicle_id INTEGER,
                     created_by_user_id INTEGER NOT NULL,
                     assigned_conductor_user_id INTEGER,
                     required_fare REAL,
@@ -413,6 +475,7 @@ if (
                     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     completed_at TEXT,
                     FOREIGN KEY (route_id) REFERENCES routes(id),
+                    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE SET NULL,
                     FOREIGN KEY (created_by_user_id) REFERENCES users(id)
                 );
 
@@ -456,6 +519,9 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_trips_route_status
         ON trips(route_id, status);
 
+    CREATE INDEX IF NOT EXISTS idx_trips_vehicle
+        ON trips(vehicle_id);
+
     CREATE INDEX IF NOT EXISTS idx_trips_creator
         ON trips(created_by_user_id);
 
@@ -464,9 +530,87 @@ db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_transactions_trip
         ON transactions(trip_id);
+
+    CREATE INDEX IF NOT EXISTS idx_transactions_vehicle
+        ON transactions(vehicle_id);
 `);
 
 console.log("Trip management database initialized.");
+
+
+// EXPENSES TABLE
+
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        expense_code TEXT NOT NULL UNIQUE,
+        vehicle_id INTEGER,
+        route_id INTEGER,
+        trip_id INTEGER,
+        category TEXT NOT NULL
+            CHECK (category IN ('Fuel', 'Maintenance', 'Crew Allowance', 'SACCO Fee', 'Insurance & Licensing', 'Other')),
+        amount REAL NOT NULL CHECK (amount > 0),
+        payment_method TEXT NOT NULL DEFAULT 'Cash',
+        receipt_ref TEXT,
+        description TEXT,
+        expense_date TEXT NOT NULL,
+        recorded_by_user_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE SET NULL,
+        FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL,
+        FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL,
+        FOREIGN KEY (recorded_by_user_id) REFERENCES users(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_expenses_date
+        ON expenses(expense_date);
+
+    CREATE INDEX IF NOT EXISTS idx_expenses_vehicle
+        ON expenses(vehicle_id);
+
+    CREATE INDEX IF NOT EXISTS idx_expenses_route
+        ON expenses(route_id);
+`);
+
+
+// FINANCIAL RECONCILIATIONS TABLE
+
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS reconciliations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reconciliation_code TEXT NOT NULL UNIQUE,
+        reconciliation_date TEXT NOT NULL,
+        vehicle_id INTEGER,
+        route_id INTEGER,
+        trip_id INTEGER,
+        conductor_user_id INTEGER,
+        expected_fare_total REAL NOT NULL,
+        recorded_mpesa_total REAL NOT NULL,
+        verified_mpesa_total REAL NOT NULL,
+        recorded_cash_total REAL NOT NULL,
+        actual_cash_remitted REAL NOT NULL,
+        variance_amount REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'balanced'
+            CHECK (status IN ('balanced', 'shortage', 'overage', 'resolved')),
+        notes TEXT,
+        reconciled_by_user_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE SET NULL,
+        FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL,
+        FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL,
+        FOREIGN KEY (conductor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+        FOREIGN KEY (reconciled_by_user_id) REFERENCES users(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reconciliations_date
+        ON reconciliations(reconciliation_date DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_reconciliations_vehicle
+        ON reconciliations(vehicle_id);
+`);
+
 
 // MPESA PAYMENTS TABLE
 
@@ -482,6 +626,7 @@ db.exec(`
         transaction_desc TEXT,
         trip_id INTEGER,
         route_id INTEGER,
+        vehicle_id INTEGER,
         boarding_stage_id INTEGER,
         alighting_stage_id INTEGER,
         passengers INTEGER NOT NULL DEFAULT 1,
@@ -496,12 +641,15 @@ db.exec(`
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL,
         FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL,
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE SET NULL,
         FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_mpesa_checkout_id
         ON mpesa_payments(checkout_request_id);
 `);
+
+addColumnIfMissing("mpesa_payments", "vehicle_id", "INTEGER REFERENCES vehicles(id)");
 
 
 // NOTIFICATIONS TABLE
@@ -554,10 +702,10 @@ db.exec(`
         ON notifications(severity, status);
 `);
 
-console.log("SACCO and routes tables initialized.");
+console.log("SACCO, fleet, routes, expenses, and reconciliation tables initialized.");
 
 
-// INITIAL SACCO, ROUTE & STAGES (NYERI TO CHAKA)
+// INITIAL SACCO, ROUTE, FLEET & STAGES (NYERI TO CHAKA)
 
 
 const insertSacco = db.prepare(`
@@ -619,7 +767,28 @@ const seedStages = db.transaction(() => {
 
 seedStages();
 
-console.log("Nyekicha SACCO pilot & Nyeri-Chaka stages initialized.");
+db.prepare(`
+    INSERT OR IGNORE INTO vehicles (
+        plate_number,
+        fleet_code,
+        sacco_id,
+        assigned_route_id,
+        model,
+        seat_capacity,
+        status
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+`).run(
+    "KDA 101A",
+    "NYK-01",
+    nyekicha.id,
+    nyeriChakaRoute.id,
+    "Toyota Hiace",
+    14,
+    "active"
+);
+
+console.log("Nyekicha SACCO pilot, default vehicle, and Nyeri-Chaka stages initialized.");
 
 console.log(
     "REGISTERED SACCOS:",
@@ -629,6 +798,11 @@ console.log(
 console.log(
     "REGISTERED ROUTES:",
     db.prepare("SELECT COUNT(*) AS count FROM routes").get().count
+);
+
+console.log(
+    "REGISTERED VEHICLES:",
+    db.prepare("SELECT COUNT(*) AS count FROM vehicles").get().count
 );
 
 console.log(
@@ -1383,6 +1557,13 @@ const getRouteById = db.prepare(`
     WHERE id = ?
 `);
 
+const getVehicleById = db.prepare(`
+    SELECT id, plate_number, fleet_code, sacco_id, assigned_route_id,
+           assigned_conductor_id, model, seat_capacity, status, created_at
+    FROM vehicles
+    WHERE id = ?
+`);
+
 const getRouteStageByRouteAndId = db.prepare(`
     SELECT id, route_id, stage_order, stop_name
     FROM route_stages
@@ -1434,6 +1615,342 @@ app.patch(
                 FROM routes
                 WHERE id = ?
             `).get(routeId)
+        });
+    }
+);
+
+
+// FLEET MANAGEMENT (CONNECTED WITH ROUTE MANAGEMENT)
+
+
+app.get(
+    "/api/vehicles",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        try {
+            let sql = `
+                SELECT
+                    v.*,
+                    s.sacco_name,
+                    s.sacco_code,
+                    r.route_name AS assigned_route_name,
+                    r.route_code AS assigned_route_code,
+                    r.verification_status AS assigned_route_verification,
+                    u.username AS assigned_conductor_username
+                FROM vehicles v
+                INNER JOIN saccos s ON s.id = v.sacco_id
+                LEFT JOIN routes r ON r.id = v.assigned_route_id
+                LEFT JOIN users u ON u.id = v.assigned_conductor_id
+                WHERE 1 = 1
+            `;
+            const params = [];
+
+            if (validPositiveId(req.query.route_id)) {
+                sql += " AND v.assigned_route_id = ?";
+                params.push(Number(req.query.route_id));
+            }
+
+            if (req.query.status && ["active", "maintenance", "inactive"].includes(req.query.status)) {
+                sql += " AND v.status = ?";
+                params.push(req.query.status);
+            }
+
+            sql += " ORDER BY v.plate_number ASC, v.id DESC";
+
+            const vehicles = db.prepare(sql).all(...params);
+            return res.json({
+                status: "success",
+                count: vehicles.length,
+                vehicles
+            });
+        } catch (error) {
+            console.error("Vehicle retrieval failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not retrieve fleet vehicles."
+            });
+        }
+    }
+);
+
+app.post(
+    "/api/vehicles",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        const {
+            plate_number,
+            fleet_code,
+            sacco_id,
+            assigned_route_id,
+            assigned_conductor_id,
+            model,
+            seat_capacity,
+            status
+        } = req.body || {};
+
+        const cleanPlate = normalizePlateNumber(plate_number);
+        if (!cleanPlate) {
+            return res.status(400).json({
+                status: "error",
+                message: "Enter a valid vehicle registration number (e.g., KDA 123B)."
+            });
+        }
+
+        let targetSaccoId = Number(sacco_id);
+        if (!validPositiveId(targetSaccoId) && req.user.sacco_id) {
+            targetSaccoId = Number(req.user.sacco_id);
+        }
+        if (!validPositiveId(targetSaccoId) && nyekicha) {
+            targetSaccoId = Number(nyekicha.id);
+        }
+
+        const sacco = db.prepare("SELECT id FROM saccos WHERE id = ?").get(targetSaccoId);
+        if (!sacco) {
+            return res.status(404).json({
+                status: "error",
+                message: "Selected SACCO does not exist."
+            });
+        }
+
+        let cleanRouteId = null;
+        if (assigned_route_id !== undefined && assigned_route_id !== null && assigned_route_id !== "") {
+            if (!validPositiveId(assigned_route_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid assigned route ID."
+                });
+            }
+            const route = getRouteById.get(Number(assigned_route_id));
+            if (!route) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "Assigned route does not exist."
+                });
+            }
+            cleanRouteId = route.id;
+        }
+
+        let cleanConductorId = null;
+        if (assigned_conductor_id !== undefined && assigned_conductor_id !== null && assigned_conductor_id !== "") {
+            if (!validPositiveId(assigned_conductor_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid conductor ID."
+                });
+            }
+            const conductor = findUserById.get(Number(assigned_conductor_id));
+            if (!conductor) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "Assigned user does not exist."
+                });
+            }
+            cleanConductorId = conductor.id;
+        }
+
+        const capacity = Number.parseInt(seat_capacity, 10);
+        const cleanCapacity = Number.isInteger(capacity) && capacity >= 4 && capacity <= 100
+            ? capacity
+            : 14;
+
+        const cleanStatus = ["active", "maintenance", "inactive"].includes(status)
+            ? status
+            : "active";
+
+        const cleanFleetCode =
+            typeof fleet_code === "string" && fleet_code.trim()
+                ? fleet_code.trim().toUpperCase().slice(0, 24)
+                : null;
+
+        const cleanModel =
+            typeof model === "string" && model.trim()
+                ? model.trim().slice(0, 80)
+                : null;
+
+        try {
+            const result = db.prepare(`
+                INSERT INTO vehicles (
+                    plate_number,
+                    fleet_code,
+                    sacco_id,
+                    assigned_route_id,
+                    assigned_conductor_id,
+                    model,
+                    seat_capacity,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+                cleanPlate,
+                cleanFleetCode,
+                targetSaccoId,
+                cleanRouteId,
+                cleanConductorId,
+                cleanModel,
+                cleanCapacity,
+                cleanStatus
+            );
+
+            const created = db.prepare(`
+                SELECT
+                    v.*,
+                    s.sacco_name,
+                    r.route_name AS assigned_route_name,
+                    u.username AS assigned_conductor_username
+                FROM vehicles v
+                INNER JOIN saccos s ON s.id = v.sacco_id
+                LEFT JOIN routes r ON r.id = v.assigned_route_id
+                LEFT JOIN users u ON u.id = v.assigned_conductor_id
+                WHERE v.id = ?
+            `).get(Number(result.lastInsertRowid));
+
+            return res.status(201).json({
+                status: "success",
+                message: "Vehicle registered and linked to route.",
+                vehicle: created
+            });
+        } catch (error) {
+            if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+                return res.status(409).json({
+                    status: "error",
+                    message: "A vehicle with that plate number or fleet code already exists."
+                });
+            }
+            console.error("Vehicle creation failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not register vehicle."
+            });
+        }
+    }
+);
+
+app.patch(
+    "/api/vehicles/:id",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        const vehicleId = Number(req.params.id);
+        if (!validPositiveId(vehicleId)) {
+            return res.status(400).json({
+                status: "error",
+                message: "Invalid vehicle ID."
+            });
+        }
+
+        const existing = getVehicleById.get(vehicleId);
+        if (!existing) {
+            return res.status(404).json({
+                status: "error",
+                message: "Vehicle not found."
+            });
+        }
+
+        const {
+            assigned_route_id,
+            assigned_conductor_id,
+            seat_capacity,
+            model,
+            status
+        } = req.body || {};
+
+        let nextRouteId = existing.assigned_route_id;
+        if (assigned_route_id !== undefined) {
+            if (assigned_route_id === null || assigned_route_id === "") {
+                nextRouteId = null;
+            } else if (!validPositiveId(assigned_route_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid assigned route ID."
+                });
+            } else {
+                const route = getRouteById.get(Number(assigned_route_id));
+                if (!route) {
+                    return res.status(404).json({
+                        status: "error",
+                        message: "Target route not found."
+                    });
+                }
+                nextRouteId = route.id;
+            }
+        }
+
+        let nextConductorId = existing.assigned_conductor_id;
+        if (assigned_conductor_id !== undefined) {
+            if (assigned_conductor_id === null || assigned_conductor_id === "") {
+                nextConductorId = null;
+            } else if (!validPositiveId(assigned_conductor_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid conductor ID."
+                });
+            } else {
+                const conductor = findUserById.get(Number(assigned_conductor_id));
+                if (!conductor) {
+                    return res.status(404).json({
+                        status: "error",
+                        message: "Conductor user not found."
+                    });
+                }
+                nextConductorId = conductor.id;
+            }
+        }
+
+        let nextCapacity = existing.seat_capacity;
+        if (seat_capacity !== undefined) {
+            const parsed = Number.parseInt(seat_capacity, 10);
+            if (!Number.isInteger(parsed) || parsed < 4 || parsed > 100) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Seat capacity must be between 4 and 100."
+                });
+            }
+            nextCapacity = parsed;
+        }
+
+        let nextStatus = existing.status;
+        if (status !== undefined) {
+            if (!["active", "maintenance", "inactive"].includes(status)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Status must be active, maintenance, or inactive."
+                });
+            }
+            nextStatus = status;
+        }
+
+        const nextModel =
+            typeof model === "string" ? model.trim().slice(0, 80) : existing.model;
+
+        db.prepare(`
+            UPDATE vehicles
+            SET assigned_route_id = ?,
+                assigned_conductor_id = ?,
+                seat_capacity = ?,
+                model = ?,
+                status = ?
+            WHERE id = ?
+        `).run(nextRouteId, nextConductorId, nextCapacity, nextModel, nextStatus, vehicleId);
+
+        const updated = db.prepare(`
+            SELECT
+                v.*,
+                s.sacco_name,
+                r.route_name AS assigned_route_name,
+                u.username AS assigned_conductor_username
+            FROM vehicles v
+            INNER JOIN saccos s ON s.id = v.sacco_id
+            LEFT JOIN routes r ON r.id = v.assigned_route_id
+            LEFT JOIN users u ON u.id = v.assigned_conductor_id
+            WHERE v.id = ?
+        `).get(vehicleId);
+
+        return res.json({
+            status: "success",
+            message: "Vehicle updated successfully.",
+            vehicle: updated
         });
     }
 );
@@ -1922,7 +2439,7 @@ app.get(
 );
 
 
-// TRIP MANAGEMENT (VARIABLE / CONDITION-BASED FARES)
+// TRIP MANAGEMENT (VARIABLE / CONDITION-BASED FARES + VEHICLE LINK)
 
 
 app.post(
@@ -1932,6 +2449,7 @@ app.post(
     (req, res) => {
         const {
             route_id,
+            vehicle_id,
             conductor_user_id,
             required_fare,
             fare_condition,
@@ -1962,6 +2480,30 @@ app.post(
                 status: "error",
                 message: "The selected route is not approved for trips."
             });
+        }
+
+        let cleanVehicleId = null;
+        if (vehicle_id !== undefined && vehicle_id !== null && vehicle_id !== "") {
+            if (!validPositiveId(vehicle_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid vehicle ID."
+                });
+            }
+            const vehicle = getVehicleById.get(Number(vehicle_id));
+            if (!vehicle) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "Selected vehicle was not found."
+                });
+            }
+            if (vehicle.status !== "active") {
+                return res.status(400).json({
+                    status: "error",
+                    message: `Vehicle ${vehicle.plate_number} is currently ${vehicle.status}.`
+                });
+            }
+            cleanVehicleId = vehicle.id;
         }
 
         let assignedConductorId;
@@ -2032,6 +2574,7 @@ app.post(
                 INSERT INTO trips (
                     trip_code,
                     route_id,
+                    vehicle_id,
                     created_by_user_id,
                     assigned_conductor_user_id,
                     required_fare,
@@ -2039,10 +2582,11 @@ app.post(
                     fare_notes,
                     status
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')
             `).run(
                 tripCode,
                 route.id,
+                cleanVehicleId,
                 req.user.id,
                 assignedConductorId,
                 cleanFare,
@@ -2055,9 +2599,12 @@ app.post(
                     t.*,
                     r.route_code,
                     r.route_name,
+                    v.plate_number,
+                    v.fleet_code,
                     u.username AS conductor_username
                 FROM trips t
                 INNER JOIN routes r ON r.id = t.route_id
+                LEFT JOIN vehicles v ON v.id = t.vehicle_id
                 LEFT JOIN users u ON u.id = t.assigned_conductor_user_id
                 WHERE t.id = ?
             `).get(Number(result.lastInsertRowid));
@@ -2135,9 +2682,12 @@ app.patch(
                 t.*,
                 r.route_code,
                 r.route_name,
+                v.plate_number,
+                v.fleet_code,
                 u.username AS conductor_username
             FROM trips t
             INNER JOIN routes r ON r.id = t.route_id
+            LEFT JOIN vehicles v ON v.id = t.vehicle_id
             LEFT JOIN users u ON u.id = t.assigned_conductor_user_id
             WHERE t.id = ?
         `).get(tripId);
@@ -2161,6 +2711,7 @@ app.get(
                     t.id,
                     t.trip_code,
                     t.route_id,
+                    t.vehicle_id,
                     t.created_by_user_id,
                     t.assigned_conductor_user_id,
                     t.required_fare,
@@ -2172,10 +2723,13 @@ app.get(
                     r.route_name,
                     r.sacco_id,
                     s.sacco_name,
+                    v.plate_number,
+                    v.fleet_code,
                     u.username AS conductor_username
                 FROM trips t
                 INNER JOIN routes r ON r.id = t.route_id
                 INNER JOIN saccos s ON s.id = r.sacco_id
+                LEFT JOIN vehicles v ON v.id = t.vehicle_id
                 LEFT JOIN users u ON u.id = t.assigned_conductor_user_id
                 WHERE t.status = 'active'
             `;
@@ -2265,6 +2819,7 @@ app.patch(
         }
     }
 );
+
 
 // SACCO & ROUTE MANAGEMENT
 
@@ -2378,7 +2933,8 @@ app.get(
                     routes.verification_status,
                     routes.created_at,
                     saccos.sacco_name,
-                    saccos.sacco_code
+                    saccos.sacco_code,
+                    (SELECT COUNT(*) FROM vehicles v WHERE v.assigned_route_id = routes.id) AS assigned_vehicles_count
                 FROM routes
                 INNER JOIN saccos
                     ON routes.sacco_id = saccos.id
@@ -2637,35 +3193,39 @@ const insertTransaction = db.prepare(`
         alighting_stage_id,
         created_by_user_id,
         trip_id,
+        vehicle_id,
         expected_total,
         amount_received,
         mpesa_receipt_number,
         phone_number
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 const getAllTransactions = db.prepare(`
     SELECT
-        id,
-        fare,
-        passengers,
-        total,
-        paymentmethod,
-        status,
-        dateTime,
-        route,
-        route_id,
-        boarding_stage_id,
-        alighting_stage_id,
-        created_by_user_id,
-        trip_id,
-        expected_total,
-        amount_received,
-        mpesa_receipt_number,
-        phone_number
-    FROM transactions
-    ORDER BY rowid ASC
+        t.id,
+        t.fare,
+        t.passengers,
+        t.total,
+        t.paymentmethod,
+        t.status,
+        t.dateTime,
+        t.route,
+        t.route_id,
+        t.boarding_stage_id,
+        t.alighting_stage_id,
+        t.created_by_user_id,
+        t.trip_id,
+        t.vehicle_id,
+        v.plate_number,
+        t.expected_total,
+        t.amount_received,
+        t.mpesa_receipt_number,
+        t.phone_number
+    FROM transactions t
+    LEFT JOIN vehicles v ON v.id = t.vehicle_id
+    ORDER BY t.rowid ASC
 `);
 
 const getTransactionCount = db.prepare(`
@@ -2684,6 +3244,7 @@ function recordFareTransaction({
     boarding_stage_id,
     alighting_stage_id,
     trip_id,
+    vehicle_id,
     actorUser,
     mpesaReceiptNumber = null,
     phoneNumber = null
@@ -2808,6 +3369,34 @@ function recordFareTransaction({
         }
     }
 
+    let resolvedVehicleId = null;
+    if (vehicle_id !== undefined && vehicle_id !== null && vehicle_id !== "") {
+        if (!validPositiveId(vehicle_id)) {
+            return {
+                ok: false,
+                httpStatus: 400,
+                body: {
+                    status: "error",
+                    message: "Invalid vehicle ID."
+                }
+            };
+        }
+        const vehicle = getVehicleById.get(Number(vehicle_id));
+        if (!vehicle) {
+            return {
+                ok: false,
+                httpStatus: 404,
+                body: {
+                    status: "error",
+                    message: "Selected vehicle was not found."
+                }
+            };
+        }
+        resolvedVehicleId = vehicle.id;
+    } else if (selectedTrip && selectedTrip.vehicle_id) {
+        resolvedVehicleId = selectedTrip.vehicle_id;
+    }
+
     const configuredFare = db.prepare(`
         SELECT fare
         FROM route_fares
@@ -2888,6 +3477,7 @@ function recordFareTransaction({
         boarding_stage_id: boardingStage.id,
         alighting_stage_id: alightingStage.id,
         trip_id: selectedTrip ? selectedTrip.id : null,
+        vehicle_id: resolvedVehicleId,
         created_by_user_id: actorUser.id,
         mpesa_receipt_number: mpesaReceiptNumber || null,
         phone_number: phoneNumber || null
@@ -2922,6 +3512,7 @@ function recordFareTransaction({
         transaction.alighting_stage_id,
         actorUser.id,
         transaction.trip_id,
+        transaction.vehicle_id,
         transaction.expected_total,
         transaction.amount_received,
         transaction.mpesa_receipt_number,
@@ -3023,6 +3614,853 @@ app.get(
 );
 
 
+// EXPENSE MANAGEMENT
+
+
+const EXPENSE_CATEGORIES = [
+    "Fuel",
+    "Maintenance",
+    "Crew Allowance",
+    "SACCO Fee",
+    "Insurance & Licensing",
+    "Other"
+];
+
+app.get(
+    "/api/expenses",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        try {
+            let sql = `
+                SELECT
+                    e.*,
+                    v.plate_number,
+                    v.fleet_code,
+                    r.route_name,
+                    u.username AS recorded_by_username
+                FROM expenses e
+                LEFT JOIN vehicles v ON v.id = e.vehicle_id
+                LEFT JOIN routes r ON r.id = e.route_id
+                LEFT JOIN users u ON u.id = e.recorded_by_user_id
+                WHERE 1 = 1
+            `;
+            const params = [];
+
+            if (validPositiveId(req.query.vehicle_id)) {
+                sql += " AND e.vehicle_id = ?";
+                params.push(Number(req.query.vehicle_id));
+            }
+            if (validPositiveId(req.query.route_id)) {
+                sql += " AND e.route_id = ?";
+                params.push(Number(req.query.route_id));
+            }
+            if (req.query.category && EXPENSE_CATEGORIES.includes(req.query.category)) {
+                sql += " AND e.category = ?";
+                params.push(req.query.category);
+            }
+            if (isValidDateString(req.query.start_date)) {
+                sql += " AND substr(e.expense_date, 1, 10) >= ?";
+                params.push(req.query.start_date.trim());
+            }
+            if (isValidDateString(req.query.end_date)) {
+                sql += " AND substr(e.expense_date, 1, 10) <= ?";
+                params.push(req.query.end_date.trim());
+            }
+
+            sql += " ORDER BY e.expense_date DESC, e.id DESC";
+
+            const expenses = db.prepare(sql).all(...params);
+            const totalExpenses = roundMoney(
+                expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+            );
+
+            return res.json({
+                status: "success",
+                count: expenses.length,
+                total_expenses: totalExpenses,
+                expenses
+            });
+        } catch (error) {
+            console.error("Expense retrieval failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not retrieve expenses."
+            });
+        }
+    }
+);
+
+app.post(
+    "/api/expenses",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        const {
+            vehicle_id,
+            route_id,
+            trip_id,
+            category,
+            amount,
+            payment_method,
+            receipt_ref,
+            description,
+            expense_date
+        } = req.body || {};
+
+        if (!EXPENSE_CATEGORIES.includes(category)) {
+            return res.status(400).json({
+                status: "error",
+                message: `Expense category must be one of: ${EXPENSE_CATEGORIES.join(", ")}.`
+            });
+        }
+
+        const numericAmount = Number(amount);
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 5000000) {
+            return res.status(400).json({
+                status: "error",
+                message: "Enter a valid expense amount greater than 0."
+            });
+        }
+
+        let cleanVehicleId = null;
+        if (vehicle_id !== undefined && vehicle_id !== null && vehicle_id !== "") {
+            if (!validPositiveId(vehicle_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid vehicle ID."
+                });
+            }
+            const vehicle = getVehicleById.get(Number(vehicle_id));
+            if (!vehicle) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "Vehicle not found."
+                });
+            }
+            cleanVehicleId = vehicle.id;
+        }
+
+        let cleanRouteId = null;
+        if (route_id !== undefined && route_id !== null && route_id !== "") {
+            if (!validPositiveId(route_id)) {
+                return res.status(400).json({
+                    status: "error",
+                    message: "Invalid route ID."
+                });
+            }
+            const route = getRouteById.get(Number(route_id));
+            if (!route) {
+                return res.status(404).json({
+                    status: "error",
+                    message: "Route not found."
+                });
+            }
+            cleanRouteId = route.id;
+        } else if (cleanVehicleId) {
+            const v = getVehicleById.get(cleanVehicleId);
+            if (v && v.assigned_route_id) cleanRouteId = v.assigned_route_id;
+        }
+
+        const cleanDate = isValidDateString(expense_date)
+            ? expense_date.trim()
+            : new Date().toISOString().slice(0, 10);
+
+        const cleanPaymentMethod =
+            typeof payment_method === "string" && payment_method.trim()
+                ? payment_method.trim().slice(0, 40)
+                : "Cash";
+
+        const cleanReceiptRef =
+            typeof receipt_ref === "string" && receipt_ref.trim()
+                ? receipt_ref.trim().slice(0, 80)
+                : null;
+
+        const cleanDescription =
+            typeof description === "string" && description.trim()
+                ? description.trim().slice(0, 250)
+                : null;
+
+        const expenseCode =
+            "EXP-" +
+            new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) +
+            "-" +
+            Math.floor(1000 + Math.random() * 9000);
+
+        try {
+            const result = db.prepare(`
+                INSERT INTO expenses (
+                    expense_code,
+                    vehicle_id,
+                    route_id,
+                    trip_id,
+                    category,
+                    amount,
+                    payment_method,
+                    receipt_ref,
+                    description,
+                    expense_date,
+                    recorded_by_user_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+                expenseCode,
+                cleanVehicleId,
+                cleanRouteId,
+                validPositiveId(trip_id) ? Number(trip_id) : null,
+                category,
+                roundMoney(numericAmount),
+                cleanPaymentMethod,
+                cleanReceiptRef,
+                cleanDescription,
+                cleanDate,
+                req.user.id
+            );
+
+            const expense = db.prepare(`
+                SELECT
+                    e.*,
+                    v.plate_number,
+                    r.route_name,
+                    u.username AS recorded_by_username
+                FROM expenses e
+                LEFT JOIN vehicles v ON v.id = e.vehicle_id
+                LEFT JOIN routes r ON r.id = e.route_id
+                LEFT JOIN users u ON u.id = e.recorded_by_user_id
+                WHERE e.id = ?
+            `).get(Number(result.lastInsertRowid));
+
+            return res.status(201).json({
+                status: "success",
+                message: "Expense recorded successfully.",
+                expense
+            });
+        } catch (error) {
+            console.error("Expense creation failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not record expense."
+            });
+        }
+    }
+);
+
+app.delete(
+    "/api/expenses/:id",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        const expenseId = Number(req.params.id);
+        if (!validPositiveId(expenseId)) {
+            return res.status(400).json({
+                status: "error",
+                message: "Invalid expense ID."
+            });
+        }
+        const info = db.prepare("DELETE FROM expenses WHERE id = ?").run(expenseId);
+        if (!info.changes) {
+            return res.status(404).json({
+                status: "error",
+                message: "Expense not found."
+            });
+        }
+        return res.json({
+            status: "success",
+            message: "Expense deleted.",
+            deletedId: expenseId
+        });
+    }
+);
+
+
+// FINANCIAL RECONCILIATION & ACCOUNTABILITY
+
+
+function computeReconciliationBaseline({ date, vehicleId, routeId, tripId }) {
+    const conditions = [];
+    const params = [];
+
+    if (isValidDateString(date)) {
+        conditions.push("substr(t.dateTime, 1, 10) = ?");
+        params.push(date.trim());
+    }
+    if (validPositiveId(vehicleId)) {
+        conditions.push("t.vehicle_id = ?");
+        params.push(Number(vehicleId));
+    }
+    if (validPositiveId(routeId)) {
+        conditions.push("t.route_id = ?");
+        params.push(Number(routeId));
+    }
+    if (validPositiveId(tripId)) {
+        conditions.push("t.trip_id = ?");
+        params.push(Number(tripId));
+    }
+
+    const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const txSummary = db.prepare(`
+        SELECT
+            COUNT(*) AS transaction_count,
+            COALESCE(SUM(COALESCE(t.expected_total, t.fare * t.passengers)), 0) AS expected_fare_total,
+            COALESCE(SUM(COALESCE(t.amount_received, t.total)), 0) AS recorded_total,
+            COALESCE(SUM(CASE WHEN LOWER(t.paymentmethod) LIKE '%cash%' THEN COALESCE(t.amount_received, t.total) ELSE 0 END), 0) AS recorded_cash_total,
+            COALESCE(SUM(CASE WHEN LOWER(t.paymentmethod) LIKE '%mpesa%' OR LOWER(t.paymentmethod) LIKE '%m-pesa%' THEN COALESCE(t.amount_received, t.total) ELSE 0 END), 0) AS recorded_mpesa_total
+        FROM transactions t
+        ${whereClause}
+    `).get(...params);
+
+    const mpesaConditions = ["status = 'completed'"];
+    const mpesaParams = [];
+    if (isValidDateString(date)) {
+        mpesaConditions.push("substr(created_at, 1, 10) = ?");
+        mpesaParams.push(date.trim());
+    }
+    if (validPositiveId(vehicleId)) {
+        mpesaConditions.push("vehicle_id = ?");
+        mpesaParams.push(Number(vehicleId));
+    }
+    if (validPositiveId(routeId)) {
+        mpesaConditions.push("route_id = ?");
+        mpesaParams.push(Number(routeId));
+    }
+    if (validPositiveId(tripId)) {
+        mpesaConditions.push("trip_id = ?");
+        mpesaParams.push(Number(tripId));
+    }
+
+    const mpesaSummary = db.prepare(`
+        SELECT
+            COUNT(*) AS completed_mpesa_count,
+            COALESCE(SUM(amount), 0) AS verified_mpesa_total
+        FROM mpesa_payments
+        WHERE ${mpesaConditions.join(" AND ")}
+    `).get(...mpesaParams);
+
+    return {
+        transaction_count: Number(txSummary.transaction_count || 0),
+        expected_fare_total: roundMoney(txSummary.expected_fare_total || 0),
+        recorded_total: roundMoney(txSummary.recorded_total || 0),
+        recorded_cash_total: roundMoney(txSummary.recorded_cash_total || 0),
+        recorded_mpesa_total: roundMoney(txSummary.recorded_mpesa_total || 0),
+        completed_mpesa_count: Number(mpesaSummary.completed_mpesa_count || 0),
+        verified_mpesa_total: roundMoney(mpesaSummary.verified_mpesa_total || 0)
+    };
+}
+
+app.get(
+    "/api/reconciliations/preview",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        try {
+            const baseline = computeReconciliationBaseline({
+                date: req.query.date,
+                vehicleId: req.query.vehicle_id,
+                routeId: req.query.route_id,
+                tripId: req.query.trip_id
+            });
+
+            return res.json({
+                status: "success",
+                preview: baseline
+            });
+        } catch (error) {
+            console.error("Reconciliation preview failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not compute reconciliation preview."
+            });
+        }
+    }
+);
+
+app.post(
+    "/api/reconciliations",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        const {
+            reconciliation_date,
+            vehicle_id,
+            route_id,
+            trip_id,
+            conductor_user_id,
+            actual_cash_remitted,
+            verified_mpesa_total,
+            notes
+        } = req.body || {};
+
+        const cleanDate = isValidDateString(reconciliation_date)
+            ? reconciliation_date.trim()
+            : new Date().toISOString().slice(0, 10);
+
+        const cashRemittedNum = Number(actual_cash_remitted);
+        if (!Number.isFinite(cashRemittedNum) || cashRemittedNum < 0) {
+            return res.status(400).json({
+                status: "error",
+                message: "Actual cash remitted must be a valid non-negative number."
+            });
+        }
+
+        const baseline = computeReconciliationBaseline({
+            date: cleanDate,
+            vehicleId: vehicle_id,
+            routeId: route_id,
+            tripId: trip_id
+        });
+
+        const cleanCashRemitted = roundMoney(cashRemittedNum);
+        const cleanVerifiedMpesa =
+            verified_mpesa_total !== undefined && verified_mpesa_total !== null && verified_mpesa_total !== "" && Number(verified_mpesa_total) >= 0
+                ? roundMoney(Number(verified_mpesa_total))
+                : baseline.verified_mpesa_total;
+
+        const totalAccountedFor = roundMoney(cleanCashRemitted + cleanVerifiedMpesa);
+        const varianceAmount = roundMoney(totalAccountedFor - baseline.expected_fare_total);
+
+        const reconStatus =
+            Math.abs(varianceAmount) < 0.01
+                ? "balanced"
+                : varianceAmount < 0
+                    ? "shortage"
+                    : "overage";
+
+        const reconCode =
+            "REC-" +
+            new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) +
+            "-" +
+            Math.floor(1000 + Math.random() * 9000);
+
+        try {
+            const result = db.prepare(`
+                INSERT INTO reconciliations (
+                    reconciliation_code,
+                    reconciliation_date,
+                    vehicle_id,
+                    route_id,
+                    trip_id,
+                    conductor_user_id,
+                    expected_fare_total,
+                    recorded_mpesa_total,
+                    verified_mpesa_total,
+                    recorded_cash_total,
+                    actual_cash_remitted,
+                    variance_amount,
+                    status,
+                    notes,
+                    reconciled_by_user_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+                reconCode,
+                cleanDate,
+                validPositiveId(vehicle_id) ? Number(vehicle_id) : null,
+                validPositiveId(route_id) ? Number(route_id) : null,
+                validPositiveId(trip_id) ? Number(trip_id) : null,
+                validPositiveId(conductor_user_id) ? Number(conductor_user_id) : null,
+                baseline.expected_fare_total,
+                baseline.recorded_mpesa_total,
+                cleanVerifiedMpesa,
+                baseline.recorded_cash_total,
+                cleanCashRemitted,
+                varianceAmount,
+                reconStatus,
+                typeof notes === "string" && notes.trim() ? notes.trim().slice(0, 300) : null,
+                req.user.id
+            );
+
+            if (varianceAmount < -0.01) {
+                const shortage = Math.abs(varianceAmount);
+                createDiscrepancyNotifications({
+                    eventKey: `reconciliation-shortage:${reconCode}`,
+                    actorUserId: validPositiveId(conductor_user_id) ? Number(conductor_user_id) : req.user.id,
+                    routeId: validPositiveId(route_id) ? Number(route_id) : null,
+                    notificationType: "reconciliation_shortage",
+                    severity: shortage >= 500 ? "critical" : "high",
+                    title: `Reconciliation shortage detected (${reconCode})`,
+                    message:
+                        `Date ${cleanDate}: Expected KSh ${baseline.expected_fare_total.toFixed(2)}, ` +
+                        `accounted KSh ${totalAccountedFor.toFixed(2)} ` +
+                        `(Cash remitted KSh ${cleanCashRemitted.toFixed(2)} + M-Pesa KSh ${cleanVerifiedMpesa.toFixed(2)}). ` +
+                        `Shortage: KSh ${shortage.toFixed(2)}.`,
+                    expectedAmount: baseline.expected_fare_total,
+                    recordedAmount: totalAccountedFor,
+                    verifiedAmount: cleanVerifiedMpesa,
+                    differenceAmount: shortage,
+                    verificationSource: "financial_reconciliation"
+                });
+            }
+
+            const saved = db.prepare(`
+                SELECT
+                    rec.*,
+                    v.plate_number,
+                    r.route_name,
+                    c.username AS conductor_username,
+                    u.username AS reconciled_by_username
+                FROM reconciliations rec
+                LEFT JOIN vehicles v ON v.id = rec.vehicle_id
+                LEFT JOIN routes r ON r.id = rec.route_id
+                LEFT JOIN users c ON c.id = rec.conductor_user_id
+                LEFT JOIN users u ON u.id = rec.reconciled_by_user_id
+                WHERE rec.id = ?
+            `).get(Number(result.lastInsertRowid));
+
+            return res.status(201).json({
+                status: "success",
+                message: `Reconciliation saved (${reconStatus}).`,
+                reconciliation: saved
+            });
+        } catch (error) {
+            console.error("Reconciliation creation failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not save reconciliation."
+            });
+        }
+    }
+);
+
+app.get(
+    "/api/reconciliations",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        try {
+            const rows = db.prepare(`
+                SELECT
+                    rec.*,
+                    v.plate_number,
+                    r.route_name,
+                    c.username AS conductor_username,
+                    u.username AS reconciled_by_username
+                FROM reconciliations rec
+                LEFT JOIN vehicles v ON v.id = rec.vehicle_id
+                LEFT JOIN routes r ON r.id = rec.route_id
+                LEFT JOIN users c ON c.id = rec.conductor_user_id
+                LEFT JOIN users u ON u.id = rec.reconciled_by_user_id
+                ORDER BY rec.reconciliation_date DESC, rec.id DESC
+                LIMIT 100
+            `).all();
+
+            return res.json({
+                status: "success",
+                count: rows.length,
+                reconciliations: rows
+            });
+        } catch (error) {
+            console.error("Reconciliation list failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not retrieve reconciliations."
+            });
+        }
+    }
+);
+
+
+// REVENUE & PROFIT/LOSS (P&L) ANALYTICS + FINANCIAL REPORTS
+
+
+function buildFinancialReportData({ startDate, endDate, routeId, vehicleId }) {
+    const txConds = [];
+    const txParams = [];
+    if (isValidDateString(startDate)) {
+        txConds.push("substr(t.dateTime, 1, 10) >= ?");
+        txParams.push(startDate.trim());
+    }
+    if (isValidDateString(endDate)) {
+        txConds.push("substr(t.dateTime, 1, 10) <= ?");
+        txParams.push(endDate.trim());
+    }
+    if (validPositiveId(routeId)) {
+        txConds.push("t.route_id = ?");
+        txParams.push(Number(routeId));
+    }
+    if (validPositiveId(vehicleId)) {
+        txConds.push("t.vehicle_id = ?");
+        txParams.push(Number(vehicleId));
+    }
+    const txWhere = txConds.length ? `WHERE ${txConds.join(" AND ")}` : "";
+
+    const expConds = [];
+    const expParams = [];
+    if (isValidDateString(startDate)) {
+        expConds.push("substr(e.expense_date, 1, 10) >= ?");
+        expParams.push(startDate.trim());
+    }
+    if (isValidDateString(endDate)) {
+        expConds.push("substr(e.expense_date, 1, 10) <= ?");
+        expParams.push(endDate.trim());
+    }
+    if (validPositiveId(routeId)) {
+        expConds.push("e.route_id = ?");
+        expParams.push(Number(routeId));
+    }
+    if (validPositiveId(vehicleId)) {
+        expConds.push("e.vehicle_id = ?");
+        expParams.push(Number(vehicleId));
+    }
+    const expWhere = expConds.length ? `WHERE ${expConds.join(" AND ")}` : "";
+
+    const revTotals = db.prepare(`
+        SELECT
+            COUNT(*) AS transaction_count,
+            COALESCE(SUM(t.passengers), 0) AS total_passengers,
+            COALESCE(SUM(COALESCE(t.expected_total, t.fare * t.passengers)), 0) AS expected_revenue,
+            COALESCE(SUM(COALESCE(t.amount_received, t.total)), 0) AS gross_revenue,
+            COALESCE(SUM(CASE WHEN LOWER(t.paymentmethod) LIKE '%mpesa%' OR LOWER(t.paymentmethod) LIKE '%m-pesa%' THEN COALESCE(t.amount_received, t.total) ELSE 0 END), 0) AS mpesa_revenue,
+            COALESCE(SUM(CASE WHEN LOWER(t.paymentmethod) LIKE '%cash%' THEN COALESCE(t.amount_received, t.total) ELSE 0 END), 0) AS cash_revenue
+        FROM transactions t
+        ${txWhere}
+    `).get(...txParams);
+
+    const expTotals = db.prepare(`
+        SELECT
+            COUNT(*) AS expense_count,
+            COALESCE(SUM(e.amount), 0) AS total_expenses
+        FROM expenses e
+        ${expWhere}
+    `).get(...expParams);
+
+    const grossRevenue = roundMoney(revTotals.gross_revenue || 0);
+    const expectedRevenue = roundMoney(revTotals.expected_revenue || 0);
+    const totalExpenses = roundMoney(expTotals.total_expenses || 0);
+    const netProfit = roundMoney(grossRevenue - totalExpenses);
+    const collectionEfficiencyPct = expectedRevenue > 0
+        ? roundMoney(Math.min(100, (grossRevenue / expectedRevenue) * 100))
+        : 100;
+    const profitMarginPct = grossRevenue > 0
+        ? roundMoney((netProfit / grossRevenue) * 100)
+        : 0;
+
+    const byVehicle = db.prepare(`
+        SELECT
+            v.id AS vehicle_id,
+            v.plate_number,
+            v.fleet_code,
+            v.status AS vehicle_status,
+            r.route_name AS assigned_route_name,
+            COALESCE((
+                SELECT SUM(COALESCE(t.amount_received, t.total))
+                FROM transactions t
+                WHERE t.vehicle_id = v.id
+                  ${isValidDateString(startDate) ? "AND substr(t.dateTime, 1, 10) >= ?" : ""}
+                  ${isValidDateString(endDate) ? "AND substr(t.dateTime, 1, 10) <= ?" : ""}
+            ), 0) AS revenue,
+            COALESCE((
+                SELECT SUM(e.amount)
+                FROM expenses e
+                WHERE e.vehicle_id = v.id
+                  ${isValidDateString(startDate) ? "AND substr(e.expense_date, 1, 10) >= ?" : ""}
+                  ${isValidDateString(endDate) ? "AND substr(e.expense_date, 1, 10) <= ?" : ""}
+            ), 0) AS expenses
+        FROM vehicles v
+        LEFT JOIN routes r ON r.id = v.assigned_route_id
+        ${validPositiveId(vehicleId) ? "WHERE v.id = ?" : ""}
+        ORDER BY v.plate_number ASC
+    `).all(
+        ...[
+            ...(isValidDateString(startDate) ? [startDate.trim()] : []),
+            ...(isValidDateString(endDate) ? [endDate.trim()] : []),
+            ...(isValidDateString(startDate) ? [startDate.trim()] : []),
+            ...(isValidDateString(endDate) ? [endDate.trim()] : []),
+            ...(validPositiveId(vehicleId) ? [Number(vehicleId)] : [])
+        ]
+    ).map(row => {
+        const rev = roundMoney(row.revenue || 0);
+        const exp = roundMoney(row.expenses || 0);
+        return {
+            ...row,
+            revenue: rev,
+            expenses: exp,
+            net_profit: roundMoney(rev - exp)
+        };
+    });
+
+    const byRoute = db.prepare(`
+        SELECT
+            r.id AS route_id,
+            r.route_code,
+            r.route_name,
+            COALESCE((
+                SELECT SUM(COALESCE(t.amount_received, t.total))
+                FROM transactions t
+                WHERE t.route_id = r.id
+                  ${isValidDateString(startDate) ? "AND substr(t.dateTime, 1, 10) >= ?" : ""}
+                  ${isValidDateString(endDate) ? "AND substr(t.dateTime, 1, 10) <= ?" : ""}
+            ), 0) AS revenue,
+            COALESCE((
+                SELECT SUM(e.amount)
+                FROM expenses e
+                WHERE e.route_id = r.id
+                  ${isValidDateString(startDate) ? "AND substr(e.expense_date, 1, 10) >= ?" : ""}
+                  ${isValidDateString(endDate) ? "AND substr(e.expense_date, 1, 10) <= ?" : ""}
+            ), 0) AS expenses
+        FROM routes r
+        ${validPositiveId(routeId) ? "WHERE r.id = ?" : ""}
+        ORDER BY r.route_name ASC
+    `).all(
+        ...[
+            ...(isValidDateString(startDate) ? [startDate.trim()] : []),
+            ...(isValidDateString(endDate) ? [endDate.trim()] : []),
+            ...(isValidDateString(startDate) ? [startDate.trim()] : []),
+            ...(isValidDateString(endDate) ? [endDate.trim()] : []),
+            ...(validPositiveId(routeId) ? [Number(routeId)] : [])
+        ]
+    ).map(row => {
+        const rev = roundMoney(row.revenue || 0);
+        const exp = roundMoney(row.expenses || 0);
+        return {
+            ...row,
+            revenue: rev,
+            expenses: exp,
+            net_profit: roundMoney(rev - exp)
+        };
+    });
+
+    const expensesByCategory = db.prepare(`
+        SELECT
+            e.category,
+            COUNT(*) AS count,
+            COALESCE(SUM(e.amount), 0) AS total
+        FROM expenses e
+        ${expWhere}
+        GROUP BY e.category
+        ORDER BY total DESC
+    `).all(...expParams).map(row => ({
+        ...row,
+        total: roundMoney(row.total || 0)
+    }));
+
+    return {
+        filters: {
+            start_date: isValidDateString(startDate) ? startDate.trim() : null,
+            end_date: isValidDateString(endDate) ? endDate.trim() : null,
+            route_id: validPositiveId(routeId) ? Number(routeId) : null,
+            vehicle_id: validPositiveId(vehicleId) ? Number(vehicleId) : null
+        },
+        kpis: {
+            transaction_count: Number(revTotals.transaction_count || 0),
+            total_passengers: Number(revTotals.total_passengers || 0),
+            expected_revenue: expectedRevenue,
+            gross_revenue: grossRevenue,
+            mpesa_revenue: roundMoney(revTotals.mpesa_revenue || 0),
+            cash_revenue: roundMoney(revTotals.cash_revenue || 0),
+            collection_efficiency_pct: collectionEfficiencyPct,
+            expense_count: Number(expTotals.expense_count || 0),
+            total_expenses: totalExpenses,
+            net_profit: netProfit,
+            profit_margin_pct: profitMarginPct
+        },
+        by_vehicle: byVehicle,
+        by_route: byRoute,
+        expenses_by_category: expensesByCategory
+    };
+}
+
+app.get(
+    "/api/analytics/financial-summary",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager", "conductor"),
+    (req, res) => {
+        try {
+            const report = buildFinancialReportData({
+                startDate: req.query.start_date,
+                endDate: req.query.end_date,
+                routeId: req.query.route_id,
+                vehicleId: req.query.vehicle_id
+            });
+            return res.json({
+                status: "success",
+                ...report
+            });
+        } catch (error) {
+            console.error("Financial analytics failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not generate financial analytics."
+            });
+        }
+    }
+);
+
+app.get(
+    "/api/reports/financial",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        try {
+            const report = buildFinancialReportData({
+                startDate: req.query.start_date,
+                endDate: req.query.end_date,
+                routeId: req.query.route_id,
+                vehicleId: req.query.vehicle_id
+            });
+            return res.json({
+                status: "success",
+                generated_at: new Date().toISOString(),
+                report
+            });
+        } catch (error) {
+            console.error("Financial report generation failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not generate financial report."
+            });
+        }
+    }
+);
+
+app.get(
+    "/api/reports/financial/download",
+    authenticateToken,
+    authorizeRoles("admin", "sacco_manager"),
+    (req, res) => {
+        try {
+            const report = buildFinancialReportData({
+                startDate: req.query.start_date,
+                endDate: req.query.end_date,
+                routeId: req.query.route_id,
+                vehicleId: req.query.vehicle_id
+            });
+
+            const lines = [];
+            lines.push(["Section", "Metric / Entity", "Gross / Expected (KSh)", "Expenses / Cash (KSh)", "Net / Variance (KSh)"].map(escapeCsvField).join(","));
+            lines.push(["Profit & Loss Summary", "Gross Collected Revenue", report.kpis.gross_revenue.toFixed(2), report.kpis.total_expenses.toFixed(2), report.kpis.net_profit.toFixed(2)].map(escapeCsvField).join(","));
+            lines.push(["Payment Breakdown", "M-Pesa vs Cash Revenue", report.kpis.mpesa_revenue.toFixed(2), report.kpis.cash_revenue.toFixed(2), report.kpis.collection_efficiency_pct.toFixed(2)].map(escapeCsvField).join(","));
+
+            for (const v of report.by_vehicle) {
+                lines.push(["Fleet P&L", `${v.plate_number} (${v.assigned_route_name || "Unassigned"})`, v.revenue.toFixed(2), v.expenses.toFixed(2), v.net_profit.toFixed(2)].map(escapeCsvField).join(","));
+            }
+
+            for (const r of report.by_route) {
+                lines.push(["Route P&L", `${r.route_code} - ${r.route_name}`, r.revenue.toFixed(2), r.expenses.toFixed(2), r.net_profit.toFixed(2)].map(escapeCsvField).join(","));
+            }
+
+            for (const c of report.expenses_by_category) {
+                lines.push(["Expense Category", c.category, c.total.toFixed(2), "", ""].map(escapeCsvField).join(","));
+            }
+
+            const stamp = new Date().toISOString().slice(0, 10);
+            res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            res.setHeader("Content-Disposition", `attachment; filename="smart-matatu-financial-report-${stamp}.csv"`);
+            return res.send(lines.join("\n"));
+        } catch (error) {
+            console.error("CSV report download failed:", error);
+            return res.status(500).json({
+                status: "error",
+                message: "Could not download financial report."
+            });
+        }
+    }
+);
+
+
+// DARAJA M-PESA STK PUSH, CALLBACK & STATUS
+
+
 async function getDarajaAccessToken() {
     const key = process.env.MPESA_CONSUMER_KEY;
     const secret = process.env.MPESA_CONSUMER_SECRET;
@@ -3064,6 +4502,7 @@ app.post(
             passengers = 1,
             fare_per_passenger,
             route_id,
+            vehicle_id,
             boarding_stage_id,
             alighting_stage_id,
             trip_id,
@@ -3149,6 +4588,7 @@ app.post(
                 );
 
                 const stkData = await stkRes.json();
+                console.log("DARAJA STK RESPONSE:", stkData);
                 if (!stkRes.ok || stkData.errorCode) {
                     return res.status(400).json({
                         status: "error",
@@ -3158,6 +4598,7 @@ app.post(
 
                 mpesaResponse = stkData;
             } else {
+                console.log("DARAJA STK MODE: Simulation fallback (check MPESA_* env vars).");
                 autoStatus = "completed";
                 receiptNumber = `SIM${Date.now().toString().slice(-8)}`;
             }
@@ -3172,6 +4613,7 @@ app.post(
                     transaction_desc,
                     trip_id,
                     route_id,
+                    vehicle_id,
                     boarding_stage_id,
                     alighting_stage_id,
                     passengers,
@@ -3182,7 +4624,7 @@ app.post(
                     result_desc,
                     created_by_user_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 mpesaResponse.MerchantRequestID || merchantRequestId,
                 mpesaResponse.CheckoutRequestID || checkoutRequestId,
@@ -3192,6 +4634,7 @@ app.post(
                 "Smart Matatu Fare",
                 validPositiveId(trip_id) ? Number(trip_id) : null,
                 validPositiveId(route_id) ? Number(route_id) : null,
+                validPositiveId(vehicle_id) ? Number(vehicle_id) : null,
                 validPositiveId(boarding_stage_id) ? Number(boarding_stage_id) : null,
                 validPositiveId(alighting_stage_id) ? Number(alighting_stage_id) : null,
                 cleanPassengers,
@@ -3312,9 +4755,13 @@ const server = app.listen(PORT, () => {
     console.log("-----------------------------------");
     console.log(`Backend: http://localhost:${PORT}`);
     console.log(`SQLite: ${databasePath}`);
-    console.log("Nyeri -> Chaka Route & Stages: Ready");
-    console.log("Variable Trip Fares & Underpayment Alerts: Enabled");
-    console.log("M-Pesa STK Integration: Enabled");
+    console.log("Nyeri -> Chaka Route, Fleet & Stages: Ready");
+    console.log("Fleet, Expenses, Reconciliation, Analytics & Reports: Enabled");
+    console.log(
+        hasLiveDarajaConfig
+            ? "M-Pesa STK Integration: Live Daraja Configured"
+            : "M-Pesa STK Integration: Simulation Fallback (Missing MPESA_* env vars)"
+    );
     console.log("-----------------------------------");
 });
 

@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta
+        name="description"
+        content="Smart Matatu fleet management connected with route management."
+    >
+
+    <title>Fleet Management | Smart Matatu</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+
+    <script src="../js/api.js" defer></script>
+    <script src="../js/auth.js" defer></script>
+    <script src="../js/app-shell.js" defer></script>
+    <script src="../js/fleet.js" defer></script>
+</head>
+
+<body class="app-page">
+
+    <div class="app-layout">
+
+        <aside class="app-sidebar">
+
+            <div class="sidebar-brand">
+                <a href="../index.html">
+                    SMART <span>MATATU</span>
+                </a>
+            </div>
+
+            <div class="sidebar-user">
+
+                <div class="user-avatar">
+                    <span>SM</span>
+                </div>
+
+                <div class="user-details">
+                    <strong id="current-user-name">
+                        System User
+                    </strong>
+
+                    <small id="current-user-role">
+                        User
+                    </small>
+                </div>
+
+            </div>
+
+            <nav class="sidebar-navigation">
+
+                <p class="sidebar-heading">MAIN MENU</p>
+
+                <a href="dashboard.html">
+                    <span>▦</span>
+                    Dashboard
+                </a>
+
+                <a href="fare-collection.html">
+                    <span>▤</span>
+                    Fare Collection
+                </a>
+
+                <a href="transactions.html">
+                    <span>⇄</span>
+                    Transactions
+                </a>
+
+                <a href="revenue-reports.html">
+                    <span>▥</span>
+                    Revenue Reports
+                </a>
+
+                <p class="sidebar-heading">MANAGEMENT</p>
+
+                <a href="routes.html" data-page="routes" id="routes-navigation-link">
+                    <span>⇄</span>
+                    Route Management
+                </a>
+
+                <a href="users.html" data-page="users" id="users-navigation-link">
+                    <span>♙</span>
+                    User Management
+                </a>
+
+                <a href="profile.html">
+                    <span>⚙</span>
+                    My Profile
+                </a>
+
+            </nav>
+
+            <div class="sidebar-bottom">
+
+                <button
+                    type="button"
+                    id="logout-button"
+                    class="logout-button"
+                >
+                    <span>↪</span>
+                    Sign Out
+                </button>
+
+            </div>
+
+        </aside>
+
+        <main class="app-main">
+
+            <header class="app-topbar">
+
+                <div>
+                    <p class="topbar-eyebrow">
+                        SMART MATATU SYSTEM
+                    </p>
+
+                    <h1>Fleet Management</h1>
+                </div>
+
+                <div class="topbar-user">
+                    <span>Welcome,</span>
+
+                    <strong id="logged-in-username">
+                        System User
+                    </strong>
+                </div>
+
+            </header>
+
+            <div class="dashboard-content">
+
+                <div id="alertBox" role="alert"></div>
+
+                <section class="dashboard-intro">
+
+                    <div>
+                        <h2>Fleet &amp; Route Assignments</h2>
+
+                        <p>
+                            Register vehicles, assign them to routes, and manage operational status.
+                        </p>
+                    </div>
+
+                    <a href="routes.html" class="btn btn-secondary">
+                        Route Management
+                    </a>
+
+                </section>
+
+                <section class="recent-transactions">
+
+                    <div class="section-heading">
+                        <div>
+                            <h2>Register Vehicle</h2>
+                            <p>Link a matatu to a SACCO, route, and conductor.</p>
+                        </div>
+                    </div>
+
+                    <form id="vehicleForm" class="form-grid">
+
+                        <div class="form-group">
+                            <label for="plateNumber">Number Plate</label>
+                            <input id="plateNumber" type="text" placeholder="e.g. KDA 123B" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="fleetCode">Fleet Code (Optional)</label>
+                            <input id="fleetCode" type="text" placeholder="e.g. NYK-02">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="saccoSelect">SACCO</label>
+                            <select id="saccoSelect" required></select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="routeSelect">Assigned Route</label>
+                            <select id="routeSelect">
+                                <option value="">— Unassigned —</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="conductorSelect">Assigned Conductor (Optional)</label>
+                            <select id="conductorSelect">
+                                <option value="">— None —</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="vehicleModel">Model</label>
+                            <input id="vehicleModel" type="text" placeholder="e.g. Toyota Hiace">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="seatCapacity">Seat Capacity</label>
+                            <input id="seatCapacity" type="number" min="4" max="100" value="14" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="vehicleStatus">Status</label>
+                            <select id="vehicleStatus">
+                                <option value="active">active</option>
+                                <option value="maintenance">maintenance</option>
+                                <option value="inactive">inactive</option>
+                            </select>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary">
+                                Save Vehicle
+                            </button>
+                        </div>
+
+                    </form>
+
+                </section>
+
+                <section class="recent-transactions">
+
+                    <div class="section-heading">
+                        <div>
+                            <h2>Fleet Directory &amp; Route Assignments</h2>
+                            <p>View and update route assignments for registered vehicles.</p>
+                        </div>
+
+                        <select id="filterRouteSelect">
+                            <option value="">All Routes</option>
+                        </select>
+                    </div>
+
+                    <div class="table-responsive">
+
+                        <table class="transactions-table">
+
+                            <thead>
+                                <tr>
+                                    <th>Plate / Code</th>
+                                    <th>Assigned Route</th>
+                                    <th>Conductor</th>
+                                    <th>Seats</th>
+                                    <th>Status</th>
+                                    <th>Reassign Route</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="vehiclesBody">
+                                <tr>
+                                    <td colspan="6">
+                                        Loading vehicles...
+                                    </td>
+                                </tr>
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </section>
+
+                <section class="dashboard-footer">
+                    <p>Smart Matatu System | Fleet &amp; Route Management</p>
+                </section>
+
+            </div>
+
+        </main>
+
+    </div>
+
+</body>
+
+</html>

@@ -133,7 +133,7 @@
 
                         <p>
                             Set condition-based trip fares, capture passenger numbers,
-                            process M-Pesa payments, and log underpayment alerts.
+                            process M-Pesa STK Push payments, and log underpayment alerts.
                         </p>
                     </div>
 
@@ -309,15 +309,19 @@
                                 <div class="form-group" id="mpesa-phone-group">
 
                                     <label for="mpesa-phone">
-                                        M-Pesa Phone Number (for M-Pesa)
+                                        Customer's M-Pesa Phone Number
                                     </label>
 
                                     <input
                                         type="tel"
                                         id="mpesa-phone"
                                         name="mpesa_phone"
-                                        placeholder="0712345678 or 254712345678"
+                                        placeholder="Enter customer number (e.g., 0712345678 or 254712345678)"
                                     >
+
+                                    <small id="mpesa-prompt-hint" class="form-help">
+                                        Customer will be prompted to pay <strong id="mpesa-prompt-amount">KSh 0.00</strong> via M-Pesa PIN.
+                                    </small>
 
                                 </div>
 

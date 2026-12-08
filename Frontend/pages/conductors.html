@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conductor Performance — Smart Matatu</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body class="app-page">
+    <div class="app-layout">
+        <aside class="app-sidebar">
+            <div class="sidebar-brand">
+                <a href="dashboard.html">SMART<span>MATATU</span></a>
+            </div>
+
+            <div class="sidebar-user">
+                <div class="user-avatar" id="sidebar-avatar">SM</div>
+                <div class="user-details">
+                    <strong id="sidebar-user-name">Loading...</strong>
+                    <small id="sidebar-user-role">Role</small>
+                </div>
+            </div>
+
+            <nav class="sidebar-navigation" aria-label="Main Navigation">
+                <a href="dashboard.html" data-page="dashboard">
+                    <span class="nav-icon" aria-hidden="true">⊞</span>
+                    <span class="nav-label">Dashboard</span>
+                </a>
+                <a href="fare-collection.html" data-page="fare-collection">
+                    <span class="nav-icon" aria-hidden="true">◉</span>
+                    <span class="nav-label">Fare Collection</span>
+                </a>
+                <a href="transactions.html" data-page="transactions">
+                    <span class="nav-icon" aria-hidden="true">☰</span>
+                    <span class="nav-label">Transactions</span>
+                </a>
+                <a href="revenue-reports.html" data-page="revenue-reports">
+                    <span class="nav-icon" aria-hidden="true">▥</span>
+                    <span class="nav-label">Revenue Reports</span>
+                </a>
+
+                <div class="sidebar-heading">MANAGEMENT</div>
+                <a href="users.html" data-page="users">
+                    <span class="nav-icon" aria-hidden="true">⚙</span>
+                    <span class="nav-label">User Management</span>
+                </a>
+
+                <div class="sidebar-heading">ACCOUNT</div>
+                <a href="profile.html" data-page="profile">
+                    <span class="nav-icon" aria-hidden="true">◔</span>
+                    <span class="nav-label">My Profile</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <button type="button" id="logout-button" class="logout-button">
+                    <span aria-hidden="true">⎋</span>
+                    <span>Logout</span>
+                </button>
+            </div>
+        </aside>
+
+        <div class="app-main">
+            <header class="app-topbar">
+                <div>
+                    <div class="topbar-eyebrow">OPERATIONS &amp; COACHING</div>
+                    <h1>Conductor Performance</h1>
+                </div>
+                <div class="topbar-user">
+                    <span>Signed in as</span>
+                    <strong id="current-user-name">User</strong>
+                    <span id="current-user-role"></span>
+                </div>
+            </header>
+
+            <main class="dashboard-content">
+                <div class="dashboard-intro">
+                    <div>
+                        <h2 id="performance-intro-title">Conductor Scorecards &amp; Effort Areas</h2>
+                        <p id="performance-intro-subtitle">
+                            Track fare collection consistency, remittance accuracy, and specific areas where conductors can improve.
+                        </p>
+                    </div>
+                </div>
+
+                <div id="performance-alert-box" class="message-box" role="alert"></div>
+
+                <!-- KPI SUMMARY -->
+                <section class="kpi-grid" aria-label="Conductor Performance Summary">
+                    <article class="kpi-card">
+                        <div class="kpi-icon" aria-hidden="true">★</div>
+                        <div class="kpi-details">
+                            <p>Average Effort Score</p>
+                            <h2 id="kpi-avg-score">--</h2>
+                            <small id="kpi-avg-score-note">Across active conductors</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon" aria-hidden="true">KES</div>
+                        <div class="kpi-details">
+                            <p>Total Fares Collected</p>
+                            <h2 id="kpi-total-collected">KES 0</h2>
+                            <small id="kpi-period-label">Selected period</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon" aria-hidden="true">Δ</div>
+                        <div class="kpi-details">
+                            <p>Remittance Variance</p>
+                            <h2 id="kpi-total-variance">KES 0</h2>
+                            <small id="kpi-variance-note">Gap vs. expected target</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon" aria-hidden="true">!</div>
+                        <div class="kpi-details">
+                            <p>Needs Extra Effort</p>
+                            <h2 id="kpi-needs-effort">0</h2>
+                            <small id="kpi-needs-effort-note">Score below 75%</small>
+                        </div>
+                    </article>
+                </section>
+
+                <!-- FILTERS TOOLBAR -->
+                <section class="perf-toolbar" aria-label="Performance Filters">
+                    <div class="perf-filters">
+                        <div class="perf-filter-item">
+                            <label for="filter-period">Time Period</label>
+                            <select id="filter-period">
+                                <option value="7">Last 7 Days</option>
+                                <option value="1">Today</option>
+                                <option value="30">Last 30 Days</option>
+                                <option value="all">All Time</option>
+                            </select>
+                        </div>
+
+                        <div class="perf-filter-item">
+                            <label for="filter-route">Route</label>
+                            <select id="filter-route">
+                                <option value="">All Routes</option>
+                            </select>
+                        </div>
+
+                        <div class="perf-filter-item">
+                            <label for="filter-status">Effort Tier</label>
+                            <select id="filter-status">
+                                <option value="">All Conductors</option>
+                                <option value="needs_effort">Needs More Effort (&lt; 75)</option>
+                                <option value="on_track">On Track (75 – 89)</option>
+                                <option value="top">Top Performer (90+)</option>
+                            </select>
+                        </div>
+
+                        <div class="perf-filter-item">
+                            <label for="filter-search">Search Conductor / Plate</label>
+                            <input type="text" id="filter-search" placeholder="e.g. Kamau or KDA 123B">
+                        </div>
+                    </div>
+
+                    <div class="perf-actions">
+                        <button type="button" id="refresh-performance-btn" class="btn btn-outline btn-small">
+                            Refresh Data
+                        </button>
+                    </div>
+                </section>
+
+                <!-- WHERE TO PUT MORE EFFORT (COACHING SPOTLIGHT) -->
+                <section class="perf-section-card" aria-label="Where to Put More Effort">
+                    <div class="perf-section-header">
+                        <div>
+                            <h2>Where to Put More Effort</h2>
+                            <p>Actionable coaching priorities based on target attainment, remittance accuracy, and shift consistency</p>
+                        </div>
+                    </div>
+                    <div id="effort-spotlight-list" class="effort-grid">
+                        <div class="effort-card">
+                            <div class="effort-card-top">
+                                <span class="effort-card-name">Loading coaching insights...</span>
+                                <span class="effort-card-score">--</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- LEADERBOARD / SCORECARD TABLE -->
+                <section class="perf-section-card" aria-label="Conductor Scorecards Table">
+                    <div class="perf-section-header">
+                        <div>
+                            <h2>Conductor Scorecards</h2>
+                        </div>
+                        <span id="table-count-label">Showing 0 conductors</span>
+                    </div>
+
+                    <div class="perf-table-wrap">
+                        <table class="perf-table">
+                            <thead>
+                                <tr>
+                                    <th>Conductor</th>
+                                    <th>Vehicle &amp; Route</th>
+                                    <th>Trips</th>
+                                    <th>Collected</th>
+                                    <th>Target Gap</th>
+                                    <th>Effort Score</th>
+                                    <th>Focus Area (Where Effort Is Needed)</th>
+                                    <th>Tier</th>
+                                </tr>
+                            </thead>
+                            <tbody id="conductor-performance-body">
+                                <tr>
+                                    <td colspan="8" class="perf-empty">Loading performance records...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <footer class="dashboard-footer">
+                    <p>Smart Matatu Management System — Conductor Performance &amp; Coaching</p>
+                    <span>Scores combine target attainment, remittance accuracy, and trip consistency</span>
+                </footer>
+            </main>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app-shell.js"></script>
+    <script src="../js/conductors.js"></script>
+</body>
+</html>

@@ -31,7 +31,6 @@
 
     <div class="app-layout">
 
-
         <aside class="app-sidebar">
 
             <div class="sidebar-brand">
@@ -82,7 +81,21 @@
                     Revenue Reports
                 </a>
 
+                <a href="finance.html" data-page="finance" id="finance-navigation-link">
+                    <span>$</span>
+                    Finance &amp; Reports
+                </a>
+
                 <p class="sidebar-heading">MANAGEMENT</p>
+
+                <a
+                    href="fleet.html"
+                    data-page="fleet"
+                    id="fleet-navigation-link"
+                >
+                    <span>◈</span>
+                    Fleet &amp; Routes
+                </a>
 
                 <a
                     href="routes.html"
@@ -148,23 +161,40 @@
 
             <div class="dashboard-content">
 
+                <div id="dashboard-message" role="alert"></div>
+
                 <section class="dashboard-intro">
 
                     <div>
                         <h2>System Overview</h2>
 
                         <p>
-                            Monitor fare collection, transactions
-                            and revenue performance across routes.
+                            Monitor fare collection, fleet operations, expenses,
+                            profit &amp; loss, and reconciliation across routes.
                         </p>
                     </div>
 
-                    <a
-                        href="fare-collection.html"
-                        class="btn btn-primary"
-                    >
-                        + Record Fare
-                    </a>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <a
+                            href="fare-collection.html"
+                            class="btn btn-primary"
+                        >
+                            + Record Fare
+                        </a>
+                        <a
+                            href="fleet.html"
+                            class="btn btn-secondary"
+                        >
+                            Manage Fleet
+                        </a>
+                        <button
+                            type="button"
+                            id="dashboard-download-report"
+                            class="btn btn-secondary"
+                        >
+                            Download Report (CSV)
+                        </button>
+                    </div>
 
                 </section>
 
@@ -185,6 +215,66 @@
 
                             <small>
                                 Recorded system revenue
+                            </small>
+                        </div>
+
+                    </article>
+
+                    <article class="kpi-card">
+
+                        <div class="kpi-icon">
+                            −
+                        </div>
+
+                        <div class="kpi-details">
+                            <p>Total Expenses</p>
+
+                            <h2 id="total-expenses">
+                                KSh 0.00
+                            </h2>
+
+                            <small>
+                                Fuel, maintenance &amp; crew costs
+                            </small>
+                        </div>
+
+                    </article>
+
+                    <article class="kpi-card">
+
+                        <div class="kpi-icon">
+                            ±
+                        </div>
+
+                        <div class="kpi-details">
+                            <p>Net Profit / Loss</p>
+
+                            <h2 id="net-profit">
+                                KSh 0.00
+                            </h2>
+
+                            <small id="profit-margin-label">
+                                Profit margin: 0.0%
+                            </small>
+                        </div>
+
+                    </article>
+
+                    <article class="kpi-card">
+
+                        <div class="kpi-icon">
+                            ◈
+                        </div>
+
+                        <div class="kpi-details">
+                            <p>Active Fleet</p>
+
+                            <h2 id="active-fleet-count">
+                                0
+                            </h2>
+
+                            <small id="fleet-status-summary">
+                                Vehicles linked to routes
                             </small>
                         </div>
 
@@ -298,6 +388,54 @@
                                 KSh 0.00
                             </strong>
                         </article>
+
+                    </div>
+
+                </section>
+
+                <section class="recent-transactions">
+
+                    <div class="section-heading">
+
+                        <div>
+                            <h2>Fleet Accountability &amp; P&amp;L</h2>
+
+                            <p>
+                                Vehicle revenue, expenses, and net profit or loss connected to routes.
+                            </p>
+                        </div>
+
+                        <a href="finance.html">
+                            Open Full Finance &amp; Reconciliation →
+                        </a>
+
+                    </div>
+
+                    <div class="table-responsive">
+
+                        <table class="transactions-table">
+
+                            <thead>
+                                <tr>
+                                    <th>Vehicle</th>
+                                    <th>Assigned Route</th>
+                                    <th>Revenue</th>
+                                    <th>Expenses</th>
+                                    <th>Net P&amp;L</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="dashboard-fleet-pnl-body">
+
+                                <tr>
+                                    <td colspan="5">
+                                        Loading fleet accountability...
+                                    </td>
+                                </tr>
+
+                            </tbody>
+
+                        </table>
 
                     </div>
 

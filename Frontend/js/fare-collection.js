@@ -30,6 +30,7 @@
         amountPaid: document.getElementById("amount-paid"),
         mpesaPhone: document.getElementById("mpesa-phone"),
         mpesaPhoneGroup: document.getElementById("mpesa-phone-group"),
+        mpesaPromptAmount: document.getElementById("mpesa-prompt-amount"),
 
         calculatedTotal: document.getElementById("calculated-total"),
 
@@ -62,13 +63,25 @@
         return selected ? selected.value : "";
     }
 
-    function toggleMpesaInput() {
+    function getAmountToCollect(requiredTotal) {
+        const rawAmountPaid = elements.amountPaid?.value;
+        if (rawAmountPaid !== undefined && rawAmountPaid !== null && String(rawAmountPaid).trim() !== "") {
+            const parsed = Number(rawAmountPaid);
+            return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+        }
+        return requiredTotal;
+    }
+
+    function toggleMpesaInput(amountToPrompt = 0) {
         const isMpesa = getSelectedPaymentMethod() === "M-Pesa";
         if (elements.mpesaPhoneGroup) {
             elements.mpesaPhoneGroup.style.opacity = isMpesa ? "1" : "0.75";
         }
         if (elements.mpesaPhone) {
             elements.mpesaPhone.required = isMpesa;
+        }
+        if (elements.mpesaPromptAmount) {
+            elements.mpesaPromptAmount.textContent = formatCurrency(amountToPrompt);
         }
     }
 
@@ -107,7 +120,7 @@
 
         elements.confirmButton.disabled = submitting;
         elements.confirmButton.textContent = submitting
-            ? "Processing Payment..."
+            ? "Prompting Customer..."
             : "Confirm Payment";
     }
 
@@ -164,7 +177,7 @@
             elements.calculatedTotal.textContent = formatCurrency(0);
         }
 
-        toggleMpesaInput();
+        toggleMpesaInput(0);
     }
 
     function calculateFare() {
@@ -177,6 +190,7 @@
         const requiredTotal = validFare && validPassengers
             ? fare * passengers
             : 0;
+        const amountToPrompt = getAmountToCollect(requiredTotal);
 
         if (elements.calculatedTotal) {
             elements.calculatedTotal.textContent = formatCurrency(requiredTotal);
@@ -199,7 +213,7 @@
             elements.summaryTotal.textContent = formatCurrency(requiredTotal);
         }
 
-        toggleMpesaInput();
+        toggleMpesaInput(amountToPrompt);
         return requiredTotal;
     }
 
@@ -268,7 +282,6 @@
                 elements.route.appendChild(option);
             });
 
-            // Auto-select Nyeri Town - Chaka if present for quick conductor entry
             const nyeriChaka = availableRoutes.find(
                 r => String(r.route_code || "").toUpperCase() === "NYR-001"
             );
@@ -491,7 +504,7 @@
         if (paymentMethod === "M-Pesa") {
             const phone = String(elements.mpesaPhone?.value || "").trim();
             if (!phone) {
-                showFareMessage("Enter the passenger's M-Pesa phone number.", "error");
+                showFareMessage("Enter the customer's M-Pesa phone number to send the payment prompt.", "error");
                 elements.mpesaPhone?.focus();
                 return false;
             }
@@ -665,6 +678,11 @@
         try {
             if (paymentMethod === "M-Pesa" && amountReceived > 0) {
                 phoneNumber = String(elements.mpesaPhone?.value || "").trim();
+                showFareMessage(
+                    `Sending M-Pesa prompt of ${formatCurrency(amountReceived)} to customer ${phoneNumber}...`,
+                    "info"
+                );
+
                 const mpesaRes = await API.initiateMpesaPayment({
                     phone_number: phoneNumber,
                     amount: amountReceived,

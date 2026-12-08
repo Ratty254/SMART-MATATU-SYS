@@ -47,9 +47,24 @@
             "Revenue Reports"
         ],
 
+        "finance.html": [
+            "finance",
+            "Finance & Reports"
+        ],
+
+        "fleet.html": [
+            "fleet",
+            "Fleet & Routes"
+        ],
+
         "routes.html": [
             "routes",
             "Route Management"
+        ],
+
+        "conductors.html": [
+            "conductors",
+            "Conductor Performance"
         ],
 
         "users.html": [
@@ -65,9 +80,8 @@
     };
 
 
-    
     // CURRENT PAGE
-    
+
 
     function getCurrentPage() {
 
@@ -80,9 +94,8 @@
     }
 
 
-    
-  // SESSION MANAGEMENT
-    
+    // SESSION MANAGEMENT
+
 
     function getSession() {
 
@@ -121,7 +134,7 @@
 
 
     // PAGE PROTECTION
-    
+
 
     function protectPage() {
 
@@ -265,16 +278,178 @@
     }
 
 
-    
+    // SIDEBAR POSITION HELPERS
+
+
+    function getSidebarNavigation() {
+
+        return document.querySelector(
+            ".sidebar-navigation, .sidebar-nav"
+        );
+
+    }
+
+
+    function findManagementHeading(navigation) {
+
+        const headings = navigation.querySelectorAll(
+            ".sidebar-heading, .sidebar-section-title"
+        );
+
+        let match = null;
+
+        headings.forEach(function (heading) {
+
+            if (
+                heading.textContent.trim().toUpperCase() ===
+                "MANAGEMENT"
+            ) {
+
+                match = heading;
+
+            }
+
+        });
+
+        return match;
+
+    }
+
+
+    function ensurePosition(element, anchor, position) {
+
+        if (!element || !anchor || !anchor.parentNode || element === anchor) {
+
+            return;
+
+        }
+
+        if (position === "afterend" && element.previousElementSibling !== anchor) {
+
+            anchor.insertAdjacentElement("afterend", element);
+
+        } else if (position === "beforebegin" && element.nextElementSibling !== anchor) {
+
+            anchor.insertAdjacentElement("beforebegin", element);
+
+        }
+
+    }
+
+
+    // FINANCE & REPORTS NAVIGATION
+    // FIXED POSITION: IMMEDIATELY AFTER REVENUE REPORTS
+
+
+    function configureFinanceNavigation() {
+
+        const navigation = getSidebarNavigation();
+
+        if (!navigation) {
+
+            return;
+
+        }
+
+        const session = getSession();
+        const hasAuthenticatedUser = Boolean(session.user);
+
+        let financeLink = navigation.querySelector(
+            '[data-page="finance"], a[href="finance.html"]'
+        );
+
+        if (!financeLink) {
+
+            financeLink = document.createElement("a");
+            financeLink.href = "finance.html";
+            financeLink.setAttribute("data-page", "finance");
+            financeLink.id = "finance-navigation-link";
+
+        }
+
+        financeLink.innerHTML = `
+            <span class="nav-icon" aria-hidden="true">$</span>
+            <span class="nav-label">Finance &amp; Reports</span>
+        `;
+
+        const revenueReportsLink = navigation.querySelector(
+            '[href="revenue-reports.html"], [data-page="revenue-reports"]'
+        );
+
+        if (revenueReportsLink) {
+
+            ensurePosition(financeLink, revenueReportsLink, "afterend");
+
+        } else if (!financeLink.parentElement) {
+
+            navigation.appendChild(financeLink);
+
+        }
+
+        financeLink.style.display = hasAuthenticatedUser ? "" : "none";
+
+    }
+
+
+    // FLEET & ROUTES NAVIGATION
+    // FIXED POSITION: IMMEDIATELY UNDER MANAGEMENT
+
+
+    function configureFleetNavigation() {
+
+        const navigation = getSidebarNavigation();
+
+        if (!navigation) {
+
+            return;
+
+        }
+
+        const session = getSession();
+        const hasAuthenticatedUser = Boolean(session.user);
+
+        let fleetLink = navigation.querySelector(
+            '[data-page="fleet"], a[href="fleet.html"]'
+        );
+
+        if (!fleetLink) {
+
+            fleetLink = document.createElement("a");
+            fleetLink.href = "fleet.html";
+            fleetLink.setAttribute("data-page", "fleet");
+            fleetLink.id = "fleet-navigation-link";
+
+        }
+
+        fleetLink.innerHTML = `
+            <span class="nav-icon" aria-hidden="true">◈</span>
+            <span class="nav-label">Fleet &amp; Routes</span>
+        `;
+
+        const managementHeading = findManagementHeading(navigation);
+
+        if (managementHeading) {
+
+            ensurePosition(fleetLink, managementHeading, "afterend");
+
+        } else if (!fleetLink.parentElement) {
+
+            navigation.appendChild(fleetLink);
+
+        }
+
+        fleetLink.style.display = hasAuthenticatedUser ? "" : "none";
+
+    }
+
+
     // ROUTE MANAGEMENT NAVIGATION
-    // AVAILABLE TO AUTHENTICATED ROLES
-    
+    // FIXED POSITION: IMMEDIATELY AFTER FLEET & ROUTES
+
 
     function configureRouteNavigation() {
 
-        const navigation = document.querySelector(
-            ".sidebar-navigation, .sidebar-nav"
-        );
+        const navigation = getSidebarNavigation();
 
         if (!navigation) {
 
@@ -290,90 +465,107 @@
 
         const hasAuthenticatedUser = Boolean(session.user);
 
-
-        // Find an existing Route Management link.
         let routeLink = navigation.querySelector(
-            '[data-page="routes"], [href="routes.html"]'
+            '[data-page="routes"], a[href="routes.html"]'
         );
 
-
-        // Create the link if it does not exist.
         if (!routeLink) {
 
             routeLink = document.createElement("a");
-
             routeLink.href = "routes.html";
-
-            routeLink.setAttribute(
-                "data-page",
-                "routes"
-            );
-
+            routeLink.setAttribute("data-page", "routes");
             routeLink.id = "routes-navigation-link";
-
-            routeLink.innerHTML = `
-                <span aria-hidden="true">⇄</span>
-                <span>Route Management</span>
-            `;
-
-
-            // First preference:
-            // Insert immediately before User Management.
-            const usersLink = navigation.querySelector(
-                '[href="users.html"], [data-page="users"]'
-            );
-
-            if (usersLink) {
-
-                usersLink.insertAdjacentElement(
-                    "beforebegin",
-                    routeLink
-                );
-
-            } else {
-
-                // Second preference:
-                // Find the MANAGEMENT heading.
-                const headings = navigation.querySelectorAll(
-                    ".sidebar-heading"
-                );
-
-                let managementHeading = null;
-
-                headings.forEach(function (heading) {
-
-                    if (
-                        heading.textContent.trim().toUpperCase() ===
-                        "MANAGEMENT"
-                    ) {
-
-                        managementHeading = heading;
-
-                    }
-
-                });
-
-
-                if (managementHeading) {
-
-                    managementHeading.insertAdjacentElement(
-                        "afterend",
-                        routeLink
-                    );
-
-                } else {
-
-                    navigation.appendChild(routeLink);
-
-                }
-
-            }
 
         }
 
+        routeLink.innerHTML = `
+            <span class="nav-icon" aria-hidden="true">⇄</span>
+            <span class="nav-label">Route Management</span>
+        `;
+
+        const fleetLink = navigation.querySelector(
+            '[data-page="fleet"], a[href="fleet.html"]'
+        );
+        const managementHeading = findManagementHeading(navigation);
+
+        if (fleetLink) {
+
+            ensurePosition(routeLink, fleetLink, "afterend");
+
+        } else if (managementHeading) {
+
+            ensurePosition(routeLink, managementHeading, "afterend");
+
+        } else if (!routeLink.parentElement) {
+
+            navigation.appendChild(routeLink);
+
+        }
 
         // Route directory is available to all authenticated roles.
         routeLink.style.display = hasAuthenticatedUser ? "" : "none";
+
+    }
+
+
+    // CONDUCTOR PERFORMANCE NAVIGATION
+    // FIXED POSITION: IMMEDIATELY AFTER ROUTE MANAGEMENT
+
+
+    function configureConductorPerformanceNavigation() {
+
+        const navigation = getSidebarNavigation();
+
+        if (!navigation) {
+
+            return;
+
+        }
+
+        const session = getSession();
+
+        const hasAuthenticatedUser = Boolean(session.user);
+
+        let conductorLink = navigation.querySelector(
+            '[data-page="conductors"], a[href="conductors.html"]'
+        );
+
+        if (!conductorLink) {
+
+            conductorLink = document.createElement("a");
+            conductorLink.href = "conductors.html";
+            conductorLink.setAttribute("data-page", "conductors");
+            conductorLink.id = "conductors-navigation-link";
+
+        }
+
+        conductorLink.innerHTML = `
+            <span class="nav-icon" aria-hidden="true">★</span>
+            <span class="nav-label">Conductor Performance</span>
+        `;
+
+        const routeLink = navigation.querySelector(
+            '[data-page="routes"], a[href="routes.html"]'
+        );
+        const usersLink = navigation.querySelector(
+            '[href="users.html"], [data-page="users"]'
+        );
+
+        if (routeLink) {
+
+            ensurePosition(conductorLink, routeLink, "afterend");
+
+        } else if (usersLink) {
+
+            ensurePosition(conductorLink, usersLink, "beforebegin");
+
+        } else if (!conductorLink.parentElement) {
+
+            navigation.appendChild(conductorLink);
+
+        }
+
+        conductorLink.style.display = hasAuthenticatedUser ? "" : "none";
 
     }
 
@@ -383,9 +575,7 @@
 
     function configureNotificationNavigation() {
 
-        const navigation = document.querySelector(
-            ".sidebar-navigation, .sidebar-nav"
-        );
+        const navigation = getSidebarNavigation();
 
         if (!navigation) {
 
@@ -419,8 +609,8 @@
             notificationLink.className = "notification-nav-link";
 
             notificationLink.innerHTML = `
-                <span aria-hidden="true">🔔</span>
-                <span>Notifications</span>
+                <span class="nav-icon" aria-hidden="true">🔔</span>
+                <span class="nav-label">Notifications</span>
                 <span
                     id="notification-nav-badge"
                     class="notification-nav-badge"
@@ -470,10 +660,7 @@
 
         if (transactionsLink) {
 
-            transactionsLink.insertAdjacentElement(
-                "afterend",
-                notificationLink
-            );
+            ensurePosition(notificationLink, transactionsLink, "afterend");
 
         } else if (!notificationLink.parentElement) {
 
@@ -484,9 +671,8 @@
     }
 
 
-    
     // NOTIFICATION BADGE
-    
+
 
     function updateNotificationBadge(count) {
 
@@ -536,9 +722,8 @@
     }
 
 
-    
     // NOTIFICATION POLLING
-    
+
 
     let notificationPollingInterval = null;
 
@@ -632,7 +817,6 @@
     }
 
 
-    
     // GENERAL NAVIGATION CONFIGURATION
 
 
@@ -662,12 +846,15 @@
         });
 
 
-        // Route Management: available to all authenticated roles.
-        const routeLinks = document.querySelectorAll(
-            '[href="routes.html"], [data-page="routes"]'
+        // Route, Fleet, Conductor Performance & Finance Management: available to all authenticated roles.
+        const authenticatedLinks = document.querySelectorAll(
+            '[href="routes.html"], [data-page="routes"], ' +
+            '[href="fleet.html"], [data-page="fleet"], ' +
+            '[href="conductors.html"], [data-page="conductors"], ' +
+            '[href="finance.html"], [data-page="finance"]'
         );
 
-        routeLinks.forEach(function (link) {
+        authenticatedLinks.forEach(function (link) {
 
             link.style.display = "";
 
@@ -725,7 +912,7 @@
 
 
     // LOGOUT CONFIGURATION
-   
+
 
     function configureLogout() {
 
@@ -772,7 +959,8 @@
     }
 
 
-       // APPLICATION INITIALIZATION
+    // APPLICATION INITIALIZATION
+
 
     function initializeApplicationShell() {
 
@@ -801,12 +989,24 @@
         displayCurrentUser();
 
 
-        // Configure Route Management.
+        // Configure Notifications.
+        configureNotificationNavigation();
+
+
+        // Configure Finance & Reports right after Revenue Reports.
+        configureFinanceNavigation();
+
+
+        // Configure Fleet & Routes right under MANAGEMENT.
+        configureFleetNavigation();
+
+
+        // Configure Route Management right after Fleet & Routes.
         configureRouteNavigation();
 
 
-        // Configure Notifications.
-        configureNotificationNavigation();
+        // Configure Conductor Performance right after Route Management.
+        configureConductorPerformanceNavigation();
 
 
         // Configure general navigation and active links.
@@ -830,15 +1030,16 @@
 
 
     // INITIALIZATION EVENT
-    
+
 
     document.addEventListener(
         "DOMContentLoaded",
         initializeApplicationShell
     );
 
+
     // PUBLIC APPLICATION SHELL METHODS
-    
+
 
     window.SmartMatatuAppShell = {
 
@@ -854,8 +1055,17 @@
 
         configureLogout: configureLogout,
 
+        configureFinanceNavigation:
+            configureFinanceNavigation,
+
+        configureFleetNavigation:
+            configureFleetNavigation,
+
         configureRouteNavigation:
             configureRouteNavigation,
+
+        configureConductorPerformanceNavigation:
+            configureConductorPerformanceNavigation,
 
         configureNotificationNavigation:
             configureNotificationNavigation,

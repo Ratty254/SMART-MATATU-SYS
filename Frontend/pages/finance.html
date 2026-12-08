@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta
+        name="description"
+        content="Smart Matatu financial accountability, revenue analytics, expense management, P&L, reconciliation, and reports."
+    >
+
+    <title>Finance &amp; Reports | Smart Matatu</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+
+    <script src="../js/api.js" defer></script>
+    <script src="../js/auth.js" defer></script>
+    <script src="../js/app-shell.js" defer></script>
+    <script src="../js/finance.js" defer></script>
+</head>
+
+<body class="app-page">
+
+    <div class="app-layout">
+
+        <aside class="app-sidebar">
+
+            <div class="sidebar-brand">
+                <a href="../index.html">
+                    SMART <span>MATATU</span>
+                </a>
+            </div>
+
+            <div class="sidebar-user">
+
+                <div class="user-avatar">
+                    <span>SM</span>
+                </div>
+
+                <div class="user-details">
+                    <strong id="current-user-name">
+                        System User
+                    </strong>
+
+                    <small id="current-user-role">
+                        User
+                    </small>
+                </div>
+
+            </div>
+
+            <nav class="sidebar-navigation">
+
+                <p class="sidebar-heading">MAIN MENU</p>
+
+                <a href="dashboard.html">
+                    <span>▦</span>
+                    Dashboard
+                </a>
+
+                <a href="fare-collection.html">
+                    <span>▤</span>
+                    Fare Collection
+                </a>
+
+                <a href="transactions.html">
+                    <span>⇄</span>
+                    Transactions
+                </a>
+
+                <a href="revenue-reports.html">
+                    <span>▥</span>
+                    Revenue Reports
+                </a>
+
+                <p class="sidebar-heading">MANAGEMENT</p>
+
+                <a href="routes.html" data-page="routes" id="routes-navigation-link">
+                    <span>⇄</span>
+                    Route Management
+                </a>
+
+                <a href="users.html" data-page="users" id="users-navigation-link">
+                    <span>♙</span>
+                    User Management
+                </a>
+
+                <a href="profile.html">
+                    <span>⚙</span>
+                    My Profile
+                </a>
+
+            </nav>
+
+            <div class="sidebar-bottom">
+
+                <button
+                    type="button"
+                    id="logout-button"
+                    class="logout-button"
+                >
+                    <span>↪</span>
+                    Sign Out
+                </button>
+
+            </div>
+
+        </aside>
+
+        <main class="app-main">
+
+            <header class="app-topbar">
+
+                <div>
+                    <p class="topbar-eyebrow">
+                        SMART MATATU SYSTEM
+                    </p>
+
+                    <h1>Finance &amp; Reports</h1>
+                </div>
+
+                <div class="topbar-user">
+                    <span>Welcome,</span>
+
+                    <strong id="logged-in-username">
+                        System User
+                    </strong>
+                </div>
+
+            </header>
+
+            <div class="dashboard-content">
+
+                <div id="alertBox" role="alert"></div>
+
+                <section class="dashboard-intro">
+
+                    <div>
+                        <h2>Financial Accountability, P&amp;L &amp; Reconciliation</h2>
+
+                        <p>
+                            Track revenue, expenses, net profit/loss, closeout reconciliation, and report exports.
+                        </p>
+                    </div>
+
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button type="button" id="downloadCsvBtn" class="btn btn-primary">
+                            Download CSV Report
+                        </button>
+                        <button type="button" id="printPdfBtn" class="btn btn-secondary">
+                            Download / Print PDF
+                        </button>
+                    </div>
+
+                </section>
+
+                <section class="recent-transactions">
+
+                    <div class="section-heading">
+                        <div>
+                            <h2>Report &amp; Analytics Filters</h2>
+                            <p>Filter by date range, route, or vehicle.</p>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="startDate">From Date</label>
+                            <input id="startDate" type="date">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="endDate">To Date</label>
+                            <input id="endDate" type="date">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="filterRoute">Route</label>
+                            <select id="filterRoute">
+                                <option value="">All Routes</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="filterVehicle">Vehicle</label>
+                            <select id="filterVehicle">
+                                <option value="">All Vehicles</option>
+                            </select>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="button" id="applyFiltersBtn" class="btn btn-primary">
+                                Apply Filters
+                            </button>
+                        </div>
+                    </div>
+
+                </section>
+
+                <section class="kpi-grid">
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon">KSh</div>
+                        <div class="kpi-details">
+                            <p>Gross Collected Revenue</p>
+                            <h2 id="kpiRevenue">KSh 0.00</h2>
+                            <small id="kpiBreakdown">M-Pesa: 0.00 | Cash: 0.00</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon">−</div>
+                        <div class="kpi-details">
+                            <p>Total Operating Expenses</p>
+                            <h2 id="kpiExpenses">KSh 0.00</h2>
+                            <small id="kpiEfficiency">Collection Efficiency: 100%</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon">±</div>
+                        <div class="kpi-details">
+                            <p>Net Profit / Loss</p>
+                            <h2 id="kpiNetProfit">KSh 0.00</h2>
+                            <small id="kpiMargin">Margin: 0.00%</small>
+                        </div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-icon">♙</div>
+                        <div class="kpi-details">
+                            <p>Passengers Carried</p>
+                            <h2 id="kpiPassengers">0</h2>
+                            <small id="kpiTxCount">0 transactions</small>
+                        </div>
+                    </article>
+
+                </section>
+
+                <section class="revenue-summary">
+
+                    <div class="section-heading">
+                        <div>
+                            <h2>Sections</h2>
+                            <p>Switch between P&amp;L analytics, expenses, and financial reconciliation.</p>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary tab-btn active" data-tab="pnlTab">
+                            Revenue &amp; P&amp;L Analytics
+                        </button>
+                        <button type="button" class="btn btn-secondary tab-btn" data-tab="expensesTab">
+                            Expense Management
+                        </button>
+                        <button type="button" class="btn btn-secondary tab-btn" data-tab="reconciliationTab">
+                            Financial Reconciliation
+                        </button>
+                    </div>
+
+                </section>
+
+                <!-- TAB 1: REVENUE & P&L ANALYTICS -->
+                <div id="pnlTab" class="tab-panel active">
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Profit &amp; Loss by Vehicle (Fleet Accountability)</h2>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="transactions-table">
+                                <thead>
+                                    <tr>
+                                        <th>Vehicle</th>
+                                        <th>Assigned Route</th>
+                                        <th>Revenue (KSh)</th>
+                                        <th>Expenses (KSh)</th>
+                                        <th>Net P&amp;L (KSh)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="vehiclePnlBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Profit &amp; Loss by Route</h2>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="transactions-table">
+                                <thead>
+                                    <tr>
+                                        <th>Route</th>
+                                        <th>Revenue (KSh)</th>
+                                        <th>Expenses (KSh)</th>
+                                        <th>Net P&amp;L (KSh)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="routePnlBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                </div>
+
+                <!-- TAB 2: EXPENSE MANAGEMENT -->
+                <div id="expensesTab" class="tab-panel" style="display: none;">
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Record Expense</h2>
+                            </div>
+                        </div>
+
+                        <form id="expenseForm" class="form-grid">
+                            <div class="form-group">
+                                <label for="expDate">Date</label>
+                                <input id="expDate" type="date" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expCategory">Category</label>
+                                <select id="expCategory" required>
+                                    <option value="Fuel">Fuel</option>
+                                    <option value="Maintenance">Maintenance</option>
+                                    <option value="Crew Allowance">Crew Allowance</option>
+                                    <option value="SACCO Fee">SACCO Fee</option>
+                                    <option value="Insurance & Licensing">Insurance &amp; Licensing</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expAmount">Amount (KSh)</label>
+                                <input id="expAmount" type="number" step="0.01" min="0.01" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expVehicle">Vehicle</label>
+                                <select id="expVehicle">
+                                    <option value="">— General / None —</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expRoute">Route</label>
+                                <select id="expRoute">
+                                    <option value="">— Auto / None —</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expPaymentMethod">Payment Method</label>
+                                <select id="expPaymentMethod">
+                                    <option value="Cash">Cash</option>
+                                    <option value="M-Pesa">M-Pesa</option>
+                                    <option value="Bank">Bank</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expReceipt">Receipt / Ref (Optional)</label>
+                                <input id="expReceipt" type="text" placeholder="e.g. RCPT-001">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="expDescription">Description</label>
+                                <input id="expDescription" type="text" placeholder="Fuel refill / tire repair">
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit" class="btn btn-primary">
+                                    Save Expense
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Recorded Expenses</h2>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="transactions-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Category</th>
+                                        <th>Vehicle / Route</th>
+                                        <th>Amount (KSh)</th>
+                                        <th>Notes</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="expensesBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                </div>
+
+                <!-- TAB 3: FINANCIAL RECONCILIATION -->
+                <div id="reconciliationTab" class="tab-panel" style="display: none;">
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Closeout Reconciliation</h2>
+                            </div>
+                        </div>
+
+                        <form id="reconciliationForm" class="form-grid">
+                            <div class="form-group">
+                                <label for="reconDate">Reconciliation Date</label>
+                                <input id="reconDate" type="date" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="reconVehicle">Vehicle</label>
+                                <select id="reconVehicle">
+                                    <option value="">All Vehicles</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="reconRoute">Route</label>
+                                <select id="reconRoute">
+                                    <option value="">All Routes</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="actualCashInput">Actual Cash Remitted (KSh)</label>
+                                <input id="actualCashInput" type="number" step="0.01" min="0" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="verifiedMpesaInput">Verified M-Pesa Total (KSh)</label>
+                                <input id="verifiedMpesaInput" type="number" step="0.01" min="0">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="reconNotes">Notes</label>
+                                <input id="reconNotes" type="text" placeholder="Shift handover remarks">
+                            </div>
+
+                            <div class="form-group" id="reconBaselineBox">
+                                Expected: KSh 0.00 | Recorded Cash: KSh 0.00 | Verified M-Pesa: KSh 0.00
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit" class="btn btn-primary">
+                                    Record Reconciliation
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="recent-transactions">
+                        <div class="section-heading">
+                            <div>
+                                <h2>Reconciliation Audit Log</h2>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="transactions-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date / Code</th>
+                                        <th>Vehicle</th>
+                                        <th>Expected</th>
+                                        <th>Cash + M-Pesa</th>
+                                        <th>Variance</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="reconciliationsBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                </div>
+
+                <section class="dashboard-footer">
+                    <p>Smart Matatu System | Financial Accountability, P&amp;L &amp; Reconciliation</p>
+                </section>
+
+            </div>
+
+        </main>
+
+    </div>
+
+</body>
+
+</html>
