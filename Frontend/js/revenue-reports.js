@@ -21,6 +21,7 @@
         dateTo: document.getElementById("report-date-to"),
 
         generateButton: document.getElementById("generate-report"),
+        downloadButton: document.getElementById("download-report"),
         refreshButton: document.getElementById("refresh-reports"),
 
         message: document.getElementById("reports-message"),
@@ -40,7 +41,6 @@
         lastUpdated: document.getElementById("reports-last-updated")
     };
 
-   
     function getValue(transaction, keys, fallback = null) {
         for (const key of keys) {
             if (
@@ -58,12 +58,6 @@
     function getAmount(transaction) {
         return Number(
             getValue(transaction, ["total", "amount", "total_amount"], 0)
-        ) || 0;
-    }
-
-    function getFare(transaction) {
-        return Number(
-            getValue(transaction, ["fare", "fare_amount"], 0)
         ) || 0;
     }
 
@@ -123,8 +117,6 @@
         return API.formatMoney(Number(amount) || 0);
     }
 
-    
-
     function showMessage(message, type = "info") {
         if (!elements.message) {
             return;
@@ -151,7 +143,6 @@
         elements.message.className = "message-box";
     }
 
-    
     function toDateInputValue(date) {
         const year = date.getFullYear();
         const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -263,8 +254,6 @@
         });
     }
 
-
-
     function updateStatistics(transactions) {
         const paidTransactions = transactions.filter(isPaid);
 
@@ -304,8 +293,6 @@
                 formatCurrency(averageFare);
         }
     }
-
-
 
     function getRevenueByDate(transactions) {
         const grouped = {};
@@ -383,8 +370,6 @@
             }
         });
     }
-
-    
 
     function getPaymentSummary(transactions) {
         const summary = {};
@@ -495,7 +480,6 @@
             }
         });
     }
-
 
     function getRouteSummary(transactions) {
         const summary = {};
@@ -613,7 +597,82 @@
         });
     }
 
+    function escapeCsvCell(value) {
+        const text = String(value ?? "");
+        if (/[",\n\r]/.test(text)) {
+            return `"${text.replace(/"/g, '""')}"`;
+        }
+        return text;
+    }
 
+    function downloadReport() {
+        try {
+            const records = filteredTransactions.length
+                ? filteredTransactions
+                : filterByDateRange(allTransactions);
+
+            const paidRecords = records.filter(isPaid);
+            const totalRevenue = paidRecords.reduce((sum, tx) => sum + getAmount(tx), 0);
+            const totalPassengers = paidRecords.reduce((sum, tx) => sum + getPassengers(tx), 0);
+            const avgFare = totalPassengers > 0 ? totalRevenue / totalPassengers : 0;
+
+            const paymentSummary = getPaymentSummary(paidRecords);
+            const routeSummary = getRouteSummary(paidRecords);
+
+            const lines = [
+                ["Smart Matatu Revenue Report"],
+                ["Period", elements.period?.value || "custom"],
+                ["Start Date", elements.dateFrom?.value || "All"],
+                ["End Date", elements.dateTo?.value || "All"],
+                ["Generated At", new Date().toLocaleString("en-KE")],
+                [],
+                ["Summary Metric", "Value"],
+                ["Total Revenue", totalRevenue.toFixed(2)],
+                ["Paid Transactions", paidRecords.length],
+                ["Total Passengers", totalPassengers],
+                ["Average Fare", avgFare.toFixed(2)],
+                [],
+                ["Payment Method", "Transactions", "Passengers", "Total Revenue"],
+                ...paymentSummary.map(item => [
+                    item.name,
+                    item.transactions,
+                    item.passengers,
+                    item.revenue.toFixed(2)
+                ]),
+                [],
+                ["Route", "Transactions", "Passengers", "Total Revenue", "Average Fare"],
+                ...routeSummary.map(item => [
+                    item.name,
+                    item.transactions,
+                    item.passengers,
+                    item.revenue.toFixed(2),
+                    (item.passengers > 0 ? item.revenue / item.passengers : 0).toFixed(2)
+                ])
+            ];
+
+            const csvContent = lines
+                .map(row => row.map(escapeCsvCell).join(","))
+                .join("\r\n");
+
+            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+
+            const fromPart = elements.dateFrom?.value || "start";
+            const toPart = elements.dateTo?.value || "end";
+            link.href = url;
+            link.download = `revenue-report-${fromPart}-to-${toPart}.csv`;
+
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showMessage("Revenue report downloaded as CSV.", "success");
+        } catch (error) {
+            showMessage(error.message || "Unable to download report.", "error");
+        }
+    }
 
     function generateReport() {
         try {
@@ -646,13 +705,14 @@
         }
     }
 
-    
-
     async function loadReportData() {
         try {
             clearMessage();
 
-            const transactions = await API.getTransactions();
+            const response = await API.getTransactions();
+            const transactions = Array.isArray(response)
+                ? response
+                : (response?.transactions || response?.data || []);
 
             allTransactions = Array.isArray(transactions)
                 ? transactions
@@ -670,40 +730,34 @@
         }
     }
 
-    
-
     function initializeEventListeners() {
-        elements.period?.addEventListener("change", setDatePeriod);
+        elements.generateButton?.addEventListener("click", generateReport);
+        elements.downloadButton?.addEventListener("click", downloadReport);
+        elements.refreshButton?.addEventListener("click", loadReportData);
 
-        elements.generateButton?.addEventListener(
-            "click",
-            generateReport
-        );
+        elements.period?.addEventListener("change", function () {
+            setDatePeriod();
+            if (elements.period.value !== "custom") {
+                generateReport();
+            }
+        });
 
-        elements.refreshButton?.addEventListener(
-            "click",
-            loadReportData
-        );
+        elements.dateFrom?.addEventListener("change", function () {
+            if (elements.period) {
+                elements.period.value = "custom";
+            }
+        });
+
+        elements.dateTo?.addEventListener("change", function () {
+            if (elements.period) {
+                elements.period.value = "custom";
+            }
+        });
     }
 
-
-    function initializeReports() {
-        initializeEventListeners();
-
+    document.addEventListener("DOMContentLoaded", function () {
         setDatePeriod();
-
+        initializeEventListeners();
         loadReportData();
-    }
-
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeReports
-    );
-
-    window.SmartMatatuReports = {
-        loadReportData,
-        generateReport,
-        getTransactions: () => [...allTransactions]
-    };
-
+    });
 })();

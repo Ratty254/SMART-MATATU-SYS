@@ -155,7 +155,7 @@
                     <div class="section-heading">
                         <div>
                             <h2>Register Vehicle</h2>
-                            <p>Link a matatu to a SACCO, route, and conductor.</p>
+                            <p>Link a matatu to a SACCO, fleet code, route, and conductor.</p>
                         </div>
                     </div>
 
@@ -167,13 +167,17 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="fleetCode">Fleet Code (Optional)</label>
-                            <input id="fleetCode" type="text" placeholder="e.g. NYK-02">
+                            <label for="fleetCode">Fleet Code</label>
+                            <select id="fleetCode">
+                                <option value="">— Select Fleet Code —</option>
+                            </select>
                         </div>
 
                         <div class="form-group">
                             <label for="saccoSelect">SACCO</label>
-                            <select id="saccoSelect" required></select>
+                            <select id="saccoSelect" required>
+                                <option value="">— Select SACCO —</option>
+                            </select>
                         </div>
 
                         <div class="form-group">
@@ -227,9 +231,19 @@
                             <p>View and update route assignments for registered vehicles.</p>
                         </div>
 
-                        <select id="filterRouteSelect">
-                            <option value="">All Routes</option>
-                        </select>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <select id="filterSaccoSelect">
+                                <option value="">All SACCOs</option>
+                            </select>
+
+                            <select id="filterFleetCodeSelect">
+                                <option value="">All Fleet Codes</option>
+                            </select>
+
+                            <select id="filterRouteSelect">
+                                <option value="">All Routes</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div class="table-responsive">
@@ -239,6 +253,7 @@
                             <thead>
                                 <tr>
                                     <th>Plate / Code</th>
+                                    <th>SACCO</th>
                                     <th>Assigned Route</th>
                                     <th>Conductor</th>
                                     <th>Seats</th>
@@ -249,7 +264,7 @@
 
                             <tbody id="vehiclesBody">
                                 <tr>
-                                    <td colspan="6">
+                                    <td colspan="7">
                                         Loading vehicles...
                                     </td>
                                 </tr>

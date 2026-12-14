@@ -3,9 +3,19 @@
 (function () {
     const API = window.SmartMatatuAPI;
 
+    const DEFAULT_FLEET_CODES = [
+        "NYK-01",
+        "NYK-02",
+        "NYK-03",
+        "KRV-01",
+        "KRV-02",
+        "MTH-01"
+    ];
+
     let allRoutes = [];
     let allConductors = [];
     let allVehicles = [];
+    let allSaccos = [];
 
     function getAuthToken() {
         if (API && typeof API.getAuthToken === "function") {
@@ -61,6 +71,76 @@
         return data;
     }
 
+    function normalizeList(payload, keys = []) {
+        if (Array.isArray(payload)) return payload;
+        for (const key of keys) {
+            if (payload && Array.isArray(payload[key])) {
+                return payload[key];
+            }
+        }
+        return [];
+    }
+
+    function collectSaccos(saccosRes, vehicles) {
+        const fromApi = normalizeList(saccosRes, ["saccos", "data"]);
+        const map = new Map();
+
+        fromApi.forEach(s => {
+            if (s && s.id != null) {
+                map.set(String(s.id), {
+                    id: s.id,
+                    name: s.name || s.sacco_name || `SACCO #${s.id}`
+                });
+            }
+        });
+
+        vehicles.forEach(v => {
+            if (v.sacco_id != null) {
+                const key = String(v.sacco_id);
+                if (!map.has(key)) {
+                    map.set(key, {
+                        id: v.sacco_id,
+                        name: v.sacco_name || `SACCO #${v.sacco_id}`
+                    });
+                }
+            }
+        });
+
+        const currentUser = API && typeof API.getCurrentUser === "function"
+            ? API.getCurrentUser()
+            : null;
+        if (currentUser?.sacco_id != null) {
+            const key = String(currentUser.sacco_id);
+            if (!map.has(key)) {
+                map.set(key, {
+                    id: currentUser.sacco_id,
+                    name: currentUser.sacco_name || `SACCO #${currentUser.sacco_id}`
+                });
+            }
+        }
+
+        if (map.size === 0) {
+            map.set("1", { id: 1, name: "Default SACCO" });
+        }
+
+        return Array.from(map.values());
+    }
+
+    function collectFleetCodes(routes, vehicles) {
+        const codes = new Set(DEFAULT_FLEET_CODES);
+
+        routes.forEach(r => {
+            if (r.fleet_code) codes.add(String(r.fleet_code).trim());
+            if (r.route_code) codes.add(String(r.route_code).trim());
+        });
+
+        vehicles.forEach(v => {
+            if (v.fleet_code) codes.add(String(v.fleet_code).trim());
+        });
+
+        return Array.from(codes).filter(Boolean).sort();
+    }
+
     function buildRouteOptions(selectedId = "", emptyLabel = "— Unassigned —") {
         const options = [`<option value="">${emptyLabel}</option>`];
         allRoutes.forEach(route => {
@@ -94,9 +174,54 @@
 
     function populateFormDropdowns() {
         const saccoSelect = document.getElementById("saccoSelect");
+        const fleetCodeSelect = document.getElementById("fleetCode");
         const routeSelect = document.getElementById("routeSelect");
         const conductorSelect = document.getElementById("conductorSelect");
         const filterRouteSelect = document.getElementById("filterRouteSelect");
+        const filterSaccoSelect = document.getElementById("filterSaccoSelect");
+        const filterFleetCodeSelect = document.getElementById("filterFleetCodeSelect");
+
+        if (saccoSelect) {
+            const currentSacco = saccoSelect.value || String(allSaccos[0]?.id || "");
+            saccoSelect.innerHTML = [
+                `<option value="">— Select SACCO —</option>`,
+                ...allSaccos.map(s =>
+                    `<option value="${s.id}" ${String(s.id) === currentSacco ? "selected" : ""}>${s.name}</option>`
+                )
+            ].join("");
+        }
+
+        const fleetCodes = collectFleetCodes(allRoutes, allVehicles);
+
+        if (fleetCodeSelect) {
+            const currentCode = fleetCodeSelect.value;
+            fleetCodeSelect.innerHTML = [
+                `<option value="">— Select Fleet Code —</option>`,
+                ...fleetCodes.map(code =>
+                    `<option value="${code}" ${code === currentCode ? "selected" : ""}>${code}</option>`
+                )
+            ].join("");
+        }
+
+        if (filterSaccoSelect) {
+            const currentFilterSacco = filterSaccoSelect.value;
+            filterSaccoSelect.innerHTML = [
+                `<option value="">All SACCOs</option>`,
+                ...allSaccos.map(s =>
+                    `<option value="${s.id}" ${String(s.id) === currentFilterSacco ? "selected" : ""}>${s.name}</option>`
+                )
+            ].join("");
+        }
+
+        if (filterFleetCodeSelect) {
+            const currentFilterCode = filterFleetCodeSelect.value;
+            filterFleetCodeSelect.innerHTML = [
+                `<option value="">All Fleet Codes</option>`,
+                ...fleetCodes.map(code =>
+                    `<option value="${code}" ${code === currentFilterCode ? "selected" : ""}>${code}</option>`
+                )
+            ].join("");
+        }
 
         if (routeSelect) {
             routeSelect.innerHTML = buildRouteOptions("", "— Unassigned —");
@@ -110,15 +235,12 @@
         if (conductorSelect) {
             conductorSelect.innerHTML = buildConductorOptions("");
         }
+    }
 
-        if (saccoSelect && saccoSelect.options.length === 0) {
-            const currentUser = API && typeof API.getCurrentUser === "function"
-                ? API.getCurrentUser()
-                : null;
-            const defaultSaccoId = currentUser?.sacco_id || 1;
-            const defaultSaccoName = currentUser?.sacco_name || "Default SACCO";
-            saccoSelect.innerHTML = `<option value="${defaultSaccoId}">${defaultSaccoName}</option>`;
-        }
+    function getSaccoLabel(vehicle) {
+        if (vehicle.sacco_name) return vehicle.sacco_name;
+        const found = allSaccos.find(s => String(s.id) === String(vehicle.sacco_id));
+        return found ? found.name : (vehicle.sacco_id ? `SACCO #${vehicle.sacco_id}` : "—");
     }
 
     function renderVehiclesTable() {
@@ -126,14 +248,26 @@
         if (!tbody) return;
 
         const filterRouteId = document.getElementById("filterRouteSelect")?.value || "";
-        const filtered = filterRouteId
-            ? allVehicles.filter(v => String(v.assigned_route_id) === String(filterRouteId))
-            : allVehicles;
+        const filterSaccoId = document.getElementById("filterSaccoSelect")?.value || "";
+        const filterFleetCode = document.getElementById("filterFleetCodeSelect")?.value || "";
+
+        const filtered = allVehicles.filter(v => {
+            if (filterRouteId && String(v.assigned_route_id) !== String(filterRouteId)) {
+                return false;
+            }
+            if (filterSaccoId && String(v.sacco_id) !== String(filterSaccoId)) {
+                return false;
+            }
+            if (filterFleetCode && String(v.fleet_code || "") !== filterFleetCode) {
+                return false;
+            }
+            return true;
+        });
 
         if (!filtered.length) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="6" class="empty-state">
+                    <td colspan="7" class="empty-state">
                         No vehicles found for the selected filter.
                     </td>
                 </tr>
@@ -156,6 +290,7 @@
                             <strong>${vehicle.plate_number}</strong>
                             ${vehicle.fleet_code ? `<br><small>${vehicle.fleet_code}</small>` : ""}
                         </td>
+                        <td>${getSaccoLabel(vehicle)}</td>
                         <td>${vehicle.assigned_route_name || "Unassigned"}</td>
                         <td>
                             <select class="row-conductor-select" data-id="${vehicle.id}">
@@ -209,31 +344,18 @@
     }
 
     async function loadFleetData() {
-        const [routesRes, vehiclesRes, usersRes] = await Promise.all([
+        const [routesRes, vehiclesRes, usersRes, saccosRes] = await Promise.all([
             apiFetch("/api/routes").catch(() => ({ routes: [] })),
             apiFetch("/api/vehicles").catch(() => ({ vehicles: [] })),
-            apiFetch("/api/users").catch(() => ({ users: [] }))
+            apiFetch("/api/users").catch(() => ({ users: [] })),
+            apiFetch("/api/saccos").catch(() => ({ saccos: [] }))
         ]);
 
-        allRoutes = Array.isArray(routesRes.routes)
-            ? routesRes.routes
-            : Array.isArray(routesRes)
-                ? routesRes
-                : [];
+        allRoutes = normalizeList(routesRes, ["routes", "data"]);
+        allVehicles = normalizeList(vehiclesRes, ["vehicles", "data"]);
+        const rawUsers = normalizeList(usersRes, ["users", "data"]);
+        allSaccos = collectSaccos(saccosRes, allVehicles);
 
-        allVehicles = Array.isArray(vehiclesRes.vehicles)
-            ? vehiclesRes.vehicles
-            : Array.isArray(vehiclesRes)
-                ? vehiclesRes
-                : [];
-
-        const rawUsers = Array.isArray(usersRes.users)
-            ? usersRes.users
-            : Array.isArray(usersRes)
-                ? usersRes
-                : [];
-
-        // Prioritize conductors, or show all active staff if no explicit conductor role exists yet
         const conductorsOnly = rawUsers.filter(
             u => String(u.role || "").toLowerCase() === "conductor"
         );
@@ -273,7 +395,9 @@
             }
         });
 
-        document.getElementById("filterRouteSelect")?.addEventListener("change", renderVehiclesTable);
+        ["filterRouteSelect", "filterSaccoSelect", "filterFleetCodeSelect"].forEach(id => {
+            document.getElementById(id)?.addEventListener("change", renderVehiclesTable);
+        });
     }
 
     async function init() {

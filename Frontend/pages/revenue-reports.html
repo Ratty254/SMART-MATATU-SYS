@@ -1,32 +1,28 @@
 <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta
+        name="description"
+        content="Smart Matatu revenue reports and payment analytics."
+    >
 
-\<html lang="en">
+    <title>Revenue Reports | Smart Matatu</title>
 
-\<head>     \<meta charset="UTF-8">     \<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta
-    name="description"
-    content="Smart Matatu revenue reports and payment analytics."
->
+    <link rel="stylesheet" href="../css/style.css">
 
-<title>Revenue Reports | Smart Matatu</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-<link rel="stylesheet" href="../css/style.css">
+    <!-- Application scripts -->
+    <script defer src="../js/api.js"></script>
+    <script defer src="../js/auth.js"></script>
+    <script defer src="../js/app-shell.js"></script>
+    <script defer src="../js/revenue-reports.js"></script>
+</head>
 
-<!-- Chart.js: Required for report charts -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<body class="app-page">
 
-<!-- Application scripts -->
-<script defer src="../js/api.js"></script>
-<script defer src="../js/auth.js"></script>
-<script defer src="../js/app-shell.js"></script>
-<script defer src="../js/revenue-reports.js"></script>
-```
-
-\</head>
-
-\<body class="app-page">
-
-```
 <div class="app-layout">
 
     <!-- SIDEBAR -->
@@ -37,7 +33,6 @@
                 SMART <span>MATATU</span>
             </a>
         </div>
-
 
         <!-- CURRENT USER -->
         <div class="sidebar-user">
@@ -59,7 +54,6 @@
             </div>
 
         </div>
-
 
         <!-- NAVIGATION -->
         <nav class="sidebar-navigation">
@@ -86,7 +80,6 @@
                 Revenue Reports
             </a>
 
-
             <p class="sidebar-heading">MANAGEMENT</p>
 
             <a
@@ -105,7 +98,6 @@
 
         </nav>
 
-
         <!-- SIDEBAR FOOTER -->
         <div class="sidebar-bottom">
 
@@ -122,12 +114,8 @@
 
     </aside>
 
-
-    
     <main class="app-main">
 
-
-    
         <header class="app-topbar">
 
             <div>
@@ -139,7 +127,6 @@
                 <h1>Revenue Reports</h1>
 
             </div>
-
 
             <div class="topbar-user">
 
@@ -153,9 +140,7 @@
 
         </header>
 
-
         <div class="dashboard-content">
-
 
             <section class="dashboard-intro">
 
@@ -170,7 +155,6 @@
 
                 </div>
 
-
                 <button
                     type="button"
                     id="refresh-reports"
@@ -180,7 +164,6 @@
                 </button>
 
             </section>
-
 
             <section class="content-panel">
 
@@ -198,7 +181,6 @@
 
                 </div>
 
-
                 <div
                     id="reports-message"
                     class="message-box"
@@ -206,9 +188,7 @@
                     aria-live="polite"
                 ></div>
 
-
                 <div class="transaction-filter-grid">
-
 
                     <div class="form-group">
 
@@ -246,7 +226,6 @@
 
                     </div>
 
-
                     <div class="form-group">
 
                         <label for="report-date-from">
@@ -259,7 +238,6 @@
                         >
 
                     </div>
-
 
                     <div class="form-group">
 
@@ -274,8 +252,7 @@
 
                     </div>
 
-
-                    <div class="filter-actions">
+                    <div class="filter-actions" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
 
                         <button
                             type="button"
@@ -285,15 +262,21 @@
                             Generate Report
                         </button>
 
+                        <button
+                            type="button"
+                            id="download-report"
+                            class="btn btn-outline"
+                        >
+                            Download Report
+                        </button>
+
                     </div>
 
                 </div>
 
             </section>
 
-
             <section class="kpi-grid">
-
 
                 <article class="kpi-card">
 
@@ -315,7 +298,6 @@
 
                 </article>
 
-
                 <article class="kpi-card">
 
                     <div class="kpi-icon">
@@ -335,7 +317,6 @@
                     </div>
 
                 </article>
-
 
                 <article class="kpi-card">
 
@@ -357,7 +338,6 @@
 
                 </article>
 
-
                 <article class="kpi-card">
 
                     <div class="kpi-icon">
@@ -378,9 +358,7 @@
 
                 </article>
 
-
             </section>
-
 
             <section class="content-panel">
 
@@ -399,7 +377,6 @@
 
                 </div>
 
-
                 <div class="chart-container">
 
                     <canvas id="report-revenue-trend-chart"></canvas>
@@ -408,14 +385,10 @@
 
             </section>
 
-
-            
             <section class="charts-section">
 
                 <div class="charts-grid">
 
-
-                
                     <article class="chart-card">
 
                         <div class="panel-heading">
@@ -432,7 +405,6 @@
                             </div>
 
                         </div>
-
 
                         <div class="chart-container">
 
@@ -459,7 +431,6 @@
 
                         </div>
 
-
                         <div class="chart-container">
 
                             <canvas id="report-route-chart"></canvas>
@@ -468,11 +439,9 @@
 
                     </article>
 
-
                 </div>
 
             </section>
-
 
             <section class="content-panel">
 
@@ -491,7 +460,6 @@
 
                 </div>
 
-
                 <div class="table-responsive">
 
                     <table class="transactions-table">
@@ -507,7 +475,6 @@
                             </tr>
 
                         </thead>
-
 
                         <tbody id="payment-summary-body">
 
@@ -527,7 +494,6 @@
 
             </section>
 
-
             <section class="content-panel">
 
                 <div class="panel-heading">
@@ -545,7 +511,6 @@
 
                 </div>
 
-
                 <div class="table-responsive">
 
                     <table class="transactions-table">
@@ -561,7 +526,6 @@
                             </tr>
 
                         </thead>
-
 
                         <tbody id="route-performance-body">
 
@@ -580,7 +544,6 @@
                 </div>
 
             </section>
-
 
             <!-- REPORT UPDATE INFORMATION -->
             <div class="table-footer">
@@ -604,13 +567,11 @@
 
             </section>
 
-
         </div>
 
     </main>
 
 </div>
-
 
 </body>
 </html>
