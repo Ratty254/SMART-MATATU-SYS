@@ -1050,7 +1050,7 @@ function initializePaymentMethodChart() {
     const methodRevenue = {
         mpesa: 0,
         cash: 0,
-        ussd: 0
+        
     };
 
     transactions.forEach(function (transaction) {
@@ -1069,19 +1069,19 @@ function initializePaymentMethodChart() {
         type: "doughnut",
 
         data: {
-            labels: ["M-Pesa", "Cash", "USSD"],
+            labels: ["M-Pesa", "Cash"],
 
             datasets: [{
                 label: "Revenue (KSh)",
                 data: [
                     methodRevenue.mpesa,
                     methodRevenue.cash,
-                    methodRevenue.ussd
+                    
                 ],
                 backgroundColor: [
                     "#16a34a",
                     "#2563eb",
-                    "#f59e0b"
+                    
                 ],
                 borderWidth: 2
             }]

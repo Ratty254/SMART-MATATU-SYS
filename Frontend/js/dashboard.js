@@ -280,8 +280,8 @@
         const revenue = {
             mpesa: 0,
             cash: 0,
-            ussd: 0,
-            other: 0
+            
+            
         };
 
         transactions.filter(countsTowardRevenue).forEach(transaction => {
@@ -307,9 +307,7 @@
             elements.cashRevenue.textContent = formatCurrency(revenue.cash);
         }
 
-        if (elements.ussdRevenue) {
-            elements.ussdRevenue.textContent = formatCurrency(revenue.ussd);
-        }
+       
 
         if (elements.otherRevenue) {
             elements.otherRevenue.textContent = formatCurrency(revenue.other);
@@ -445,11 +443,7 @@
 
         const paymentTotals = {
             "M-Pesa": 0,
-            "Cash": 0,
-            "USSD": 0,
-            "QR": 0,
-            "Card": 0,
-            "Other": 0
+            "Cash": 0
         };
 
         transactions.filter(countsTowardRevenue).forEach(transaction => {
@@ -460,12 +454,7 @@
                 paymentTotals["M-Pesa"] += amount;
             } else if (method.includes("cash")) {
                 paymentTotals["Cash"] += amount;
-            } else if (method.includes("ussd")) {
-                paymentTotals["USSD"] += amount;
-            } else if (method.includes("qr")) {
-                paymentTotals["QR"] += amount;
-            } else if (method.includes("card")) {
-                paymentTotals["Card"] += amount;
+            
             } else {
                 paymentTotals["Other"] += amount;
             }
