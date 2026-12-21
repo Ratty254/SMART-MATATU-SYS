@@ -12,9 +12,19 @@
         "USSD"
     ];
 
+    const CACHE_KEYS = {
+        routes: "smart_matatu_cache_routes_v1",
+        stagesPrefix: "smart_matatu_cache_stages_v1_",
+        transactions: "smart_matatu_cache_transactions_v1",
+        queue: "smart_matatu_offline_fare_queue_v1"
+    };
+
+    const MAX_SYNC_ATTEMPTS = 5;
+
     let availableRoutes = [];
     let availableStages = [];
     let isSubmittingPayment = false;
+    let isSyncingQueue = false;
     let stageLoadRequestId = 0;
 
     const elements = {
@@ -40,6 +50,9 @@
 
         confirmButton: document.getElementById("confirm-payment"),
         clearButton: document.getElementById("clear-fare-form"),
+        syncButton: document.getElementById("syncNowButton"),
+        syncBadge: document.getElementById("sync-status-badge"),
+        pendingQueueBody: document.getElementById("pendingQueueBody"),
 
         message: document.getElementById("fare-message"),
 
@@ -50,6 +63,129 @@
 
         recentTransactions: document.getElementById("fare-recent-transactions")
     };
+
+    function readCache(key, fallback) {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : fallback;
+        } catch (err) {
+            console.warn("Cache read failed:", key, err);
+            return fallback;
+        }
+    }
+
+    function writeCache(key, value) {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+        } catch (err) {
+            console.warn("Cache write failed:", key, err);
+        }
+    }
+
+    function getOfflineQueue() {
+        const queue = readCache(CACHE_KEYS.queue, []);
+        return Array.isArray(queue) ? queue : [];
+    }
+
+    function saveOfflineQueue(queue) {
+        writeCache(CACHE_KEYS.queue, queue);
+        updateSyncBadge();
+        renderPendingQueue();
+    }
+
+    function isNetworkError(error) {
+        return (
+            !navigator.onLine ||
+            error?.name === "TypeError" ||
+            /failed to fetch|networkerror|load failed|offline|timeout/i.test(error?.message || "")
+        );
+    }
+
+    function updateSyncBadge() {
+        if (!elements.syncBadge) {
+            return;
+        }
+
+        const pendingCount = getOfflineQueue().length;
+        if (!navigator.onLine) {
+            elements.syncBadge.textContent = `Offline • ${pendingCount} queued`;
+            elements.syncBadge.className = "status-badge status-pending";
+        } else if (isSyncingQueue) {
+            elements.syncBadge.textContent = `Syncing • ${pendingCount} remaining`;
+            elements.syncBadge.className = "status-badge status-pending";
+        } else if (pendingCount > 0) {
+            elements.syncBadge.textContent = `Online • ${pendingCount} pending sync`;
+            elements.syncBadge.className = "status-badge status-pending";
+        } else {
+            elements.syncBadge.textContent = "Online • Synced";
+            elements.syncBadge.className = "status-badge status-active";
+        }
+    }
+
+    function renderPendingQueue() {
+        if (!elements.pendingQueueBody) {
+            return;
+        }
+
+        const queue = getOfflineQueue();
+        if (queue.length === 0) {
+            elements.pendingQueueBody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="empty-state">
+                        No offline fares waiting to sync.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        elements.pendingQueueBody.innerHTML = queue
+            .map(entry => {
+                const payload = entry.payload || {};
+                const statusText = entry.last_error
+                    ? `Retry (${entry.last_error})`
+                    : "Pending Sync";
+
+                return `
+                    <tr>
+                        <td><code>${entry.client_tx_id}</code></td>
+                        <td>${payload.paymentmethod || "Cash"}</td>
+                        <td>${payload.passengers || 1}</td>
+                        <td>${formatCurrency(payload.total || 0)}</td>
+                        <td>${new Date(entry.queued_at || payload.dateTime || Date.now()).toLocaleString()}</td>
+                        <td>${statusText}</td>
+                    </tr>
+                `;
+            })
+            .join("");
+    }
+
+    function enqueueOfflineTransaction(transactionData) {
+        const queue = getOfflineQueue();
+        const clientTxId = transactionData.client_tx_id || transactionData.id;
+        const existingIndex = queue.findIndex(item => item.client_tx_id === clientTxId);
+
+        const record = {
+            client_tx_id: clientTxId,
+            queued_at: new Date().toISOString(),
+            attempts: 0,
+            last_error: null,
+            payload: {
+                ...transactionData,
+                client_tx_id: clientTxId,
+                offline_queued: true
+            }
+        };
+
+        if (existingIndex >= 0) {
+            queue[existingIndex] = record;
+        } else {
+            queue.push(record);
+        }
+
+        saveOfflineQueue(queue);
+        return record;
+    }
 
     function formatCurrency(amount) {
         return API.formatMoney(Number(amount) || 0);
@@ -120,7 +256,7 @@
 
         elements.confirmButton.disabled = submitting;
         elements.confirmButton.textContent = submitting
-            ? "Prompting Customer..."
+            ? "Processing..."
             : "Confirm Payment";
     }
 
@@ -244,6 +380,43 @@
         }
     }
 
+    function renderRouteOptions(routes, fromCache = false) {
+        if (!elements.route) {
+            return;
+        }
+
+        availableRoutes = Array.isArray(routes)
+            ? routes.filter(route =>
+                String(route.status || "").toLowerCase() === "active" &&
+                String(route.verification_status || "").toLowerCase() === "approved"
+            )
+            : [];
+
+        elements.route.innerHTML = '<option value="">Select a route</option>';
+
+        if (availableRoutes.length === 0) {
+            elements.route.innerHTML =
+                '<option value="">No approved routes available</option>';
+
+            showFareMessage(
+                fromCache
+                    ? "Offline: no cached approved routes available."
+                    : "There are currently no active and administrator-approved routes available.",
+                "info"
+            );
+            return false;
+        }
+
+        availableRoutes.forEach(route => {
+            const option = document.createElement("option");
+            option.value = getRouteId(route);
+            option.textContent = getRouteLabel(route);
+            elements.route.appendChild(option);
+        });
+
+        return true;
+    }
+
     async function loadRoutes() {
         if (!elements.route) {
             return;
@@ -254,33 +427,14 @@
 
         try {
             const routes = await API.getRoutes();
-
-            availableRoutes = Array.isArray(routes)
-                ? routes.filter(route =>
-                    String(route.status || "").toLowerCase() === "active" &&
-                    String(route.verification_status || "").toLowerCase() === "approved"
-                )
-                : [];
-
-            elements.route.innerHTML = '<option value="">Select a route</option>';
-
-            if (availableRoutes.length === 0) {
-                elements.route.innerHTML =
-                    '<option value="">No approved routes available</option>';
-
-                showFareMessage(
-                    "There are currently no active and administrator-approved routes available.",
-                    "info"
-                );
-                return;
+            if (Array.isArray(routes)) {
+                writeCache(CACHE_KEYS.routes, routes);
             }
 
-            availableRoutes.forEach(route => {
-                const option = document.createElement("option");
-                option.value = getRouteId(route);
-                option.textContent = getRouteLabel(route);
-                elements.route.appendChild(option);
-            });
+            const hasRoutes = renderRouteOptions(routes, false);
+            if (!hasRoutes) {
+                return;
+            }
 
             const nyeriChaka = availableRoutes.find(
                 r => String(r.route_code || "").toUpperCase() === "NYR-001"
@@ -293,6 +447,13 @@
             clearFareMessage();
         } catch (error) {
             console.error("Route loading failed:", error);
+            const cachedRoutes = readCache(CACHE_KEYS.routes, null);
+            if (cachedRoutes) {
+                renderRouteOptions(cachedRoutes, true);
+                showFareMessage("Offline mode: using cached routes.", "info");
+                return;
+            }
+
             elements.route.innerHTML = '<option value="">Unable to load routes</option>';
             showFareMessage(
                 error.message || "Unable to load routes. Please try again.",
@@ -317,6 +478,31 @@
         availableStages = [];
     }
 
+    function applyStagesList(stages, fromCache = false) {
+        availableStages = Array.isArray(stages)
+            ? stages
+                .filter(stage =>
+                    getStageId(stage) !== undefined &&
+                    getStageId(stage) !== null
+                )
+                .sort((a, b) => getStageOrder(a) - getStageOrder(b))
+            : [];
+
+        if (availableStages.length === 0) {
+            resetStageSelects();
+            showFareMessage(
+                fromCache
+                    ? "Offline: no cached stages for this route."
+                    : "No stages have been configured for this route.",
+                "error"
+            );
+            return;
+        }
+
+        populateStageSelects();
+        clearFareMessage();
+    }
+
     async function loadStages(routeId) {
         const currentRequestId = ++stageLoadRequestId;
 
@@ -325,6 +511,8 @@
         if (!routeId) {
             return;
         }
+
+        const cacheKey = `${CACHE_KEYS.stagesPrefix}${routeId}`;
 
         if (elements.boardingStage) {
             elements.boardingStage.innerHTML = '<option value="">Loading stages...</option>';
@@ -341,32 +529,24 @@
                 return;
             }
 
-            availableStages = Array.isArray(stages)
-                ? stages
-                    .filter(stage =>
-                        getStageId(stage) !== undefined &&
-                        getStageId(stage) !== null
-                    )
-                    .sort((a, b) => getStageOrder(a) - getStageOrder(b))
-                : [];
-
-            if (availableStages.length === 0) {
-                resetStageSelects();
-                showFareMessage(
-                    "No stages have been configured for this route.",
-                    "error"
-                );
-                return;
+            if (Array.isArray(stages)) {
+                writeCache(cacheKey, stages);
             }
 
-            populateStageSelects();
-            clearFareMessage();
+            applyStagesList(stages, false);
         } catch (error) {
             if (currentRequestId !== stageLoadRequestId) {
                 return;
             }
 
             console.error("Stage loading failed:", error);
+            const cachedStages = readCache(cacheKey, null);
+            if (cachedStages) {
+                applyStagesList(cachedStages, true);
+                showFareMessage("Offline mode: using cached stages for this route.", "info");
+                return;
+            }
+
             resetStageSelects();
             showFareMessage(
                 error.message || "Unable to load route stages.",
@@ -502,6 +682,14 @@
         }
 
         if (paymentMethod === "M-Pesa") {
+            if (!navigator.onLine) {
+                showFareMessage(
+                    "M-Pesa STK Push requires an active internet connection. Switch to Cash or USSD to queue offline.",
+                    "error"
+                );
+                return false;
+            }
+
             const phone = String(elements.mpesaPhone?.value || "").trim();
             if (!phone) {
                 showFareMessage("Enter the customer's M-Pesa phone number to send the payment prompt.", "error");
@@ -605,9 +793,17 @@
     async function refreshRecentTransactions() {
         try {
             const transactions = await API.getTransactions();
-            renderRecentTransactions(Array.isArray(transactions) ? transactions : []);
+            const list = Array.isArray(transactions) ? transactions : [];
+            writeCache(CACHE_KEYS.transactions, list);
+            renderRecentTransactions(list);
         } catch (error) {
             console.error("Recent transaction loading failed:", error);
+            const cachedTransactions = readCache(CACHE_KEYS.transactions, null);
+            if (cachedTransactions) {
+                renderRecentTransactions(cachedTransactions);
+                return;
+            }
+
             if (elements.recentTransactions) {
                 elements.recentTransactions.innerHTML = `
                     <tr>
@@ -617,6 +813,80 @@
                     </tr>
                 `;
             }
+        }
+    }
+
+    async function syncOfflineQueue(options = {}) {
+        const { notify = false } = options;
+        if (isSyncingQueue || !navigator.onLine) {
+            updateSyncBadge();
+            return { synced: 0, remaining: getOfflineQueue().length };
+        }
+
+        const queue = getOfflineQueue();
+        if (queue.length === 0) {
+            updateSyncBadge();
+            return { synced: 0, remaining: 0 };
+        }
+
+        isSyncingQueue = true;
+        updateSyncBadge();
+
+        let syncedCount = 0;
+        const remaining = [];
+
+        try {
+            for (const entry of queue) {
+                const attempts = (entry.attempts || 0) + 1;
+                try {
+                    const response = await API.createTransaction(entry.payload);
+                    if (response && (response.status === "success" || response.duplicate)) {
+                        syncedCount += 1;
+                    } else {
+                        remaining.push({
+                            ...entry,
+                            attempts,
+                            last_error: response?.message || "Sync rejected"
+                        });
+                    }
+                } catch (error) {
+                    const msg = String(error?.message || "Network error");
+                    const isDuplicate = /duplicate|already exists|409/i.test(msg);
+                    if (isDuplicate) {
+                        syncedCount += 1;
+                    } else if (attempts < MAX_SYNC_ATTEMPTS) {
+                        remaining.push({
+                            ...entry,
+                            attempts,
+                            last_error: msg
+                        });
+                    } else {
+                        remaining.push({
+                            ...entry,
+                            attempts,
+                            last_error: `Manual review (${msg})`
+                        });
+                    }
+                }
+            }
+
+            saveOfflineQueue(remaining);
+
+            if (syncedCount > 0) {
+                await refreshRecentTransactions();
+            }
+
+            if (notify) {
+                showFareMessage(
+                    `Sync complete: ${syncedCount} synced, ${remaining.length} remaining.`,
+                    remaining.length > 0 ? "info" : "success"
+                );
+            }
+
+            return { synced: syncedCount, remaining: remaining.length };
+        } finally {
+            isSyncingQueue = false;
+            updateSyncBadge();
         }
     }
 
@@ -701,6 +971,7 @@
 
             const transactionData = {
                 id: transactionId,
+                client_tx_id: transactionId,
                 fare,
                 passengers,
                 total: amountReceived,
@@ -716,6 +987,16 @@
                 mpesa_receipt_number: mpesaReceiptNumber,
                 phone_number: phoneNumber
             };
+
+            if (!navigator.onLine && paymentMethod !== "M-Pesa") {
+                enqueueOfflineTransaction(transactionData);
+                showFareMessage(
+                    `Offline: ${paymentMethod} fare queued (${transactionId}) for sync.`,
+                    "info"
+                );
+                resetForm();
+                return;
+            }
 
             const response = await API.createTransaction(transactionData);
 
@@ -736,6 +1017,34 @@
             await refreshRecentTransactions();
         } catch (error) {
             console.error("Payment submission failed:", error);
+            if (paymentMethod !== "M-Pesa" && isNetworkError(error)) {
+                const transactionData = {
+                    id: transactionId,
+                    client_tx_id: transactionId,
+                    fare,
+                    passengers,
+                    total: amountReceived,
+                    amount_received: amountReceived,
+                    expected_total: requiredTotal,
+                    fare_condition: condition,
+                    paymentmethod: paymentMethod,
+                    status: amountReceived < requiredTotal ? "Underpaid" : "Paid",
+                    dateTime: new Date().toISOString(),
+                    route_id: Number(getRouteId(selectedRoute)),
+                    boarding_stage_id: Number(getStageId(selectedBoardingStage)),
+                    alighting_stage_id: Number(getStageId(selectedAlightingStage)),
+                    mpesa_receipt_number: mpesaReceiptNumber,
+                    phone_number: phoneNumber
+                };
+                enqueueOfflineTransaction(transactionData);
+                showFareMessage(
+                    `Network unavailable: ${paymentMethod} fare queued (${transactionId}) for sync.`,
+                    "info"
+                );
+                resetForm();
+                return;
+            }
+
             showFareMessage(
                 error.message || "Payment submission failed. Please try again.",
                 "error"
@@ -776,14 +1085,37 @@
         elements.clearButton?.addEventListener("click", () => {
             resetForm();
         });
+
+        elements.syncButton?.addEventListener("click", async () => {
+            if (!navigator.onLine) {
+                showFareMessage("Still offline. Queued fares will sync when connection returns.", "error");
+                return;
+            }
+            await syncOfflineQueue({ notify: true });
+        });
+
+        window.addEventListener("online", async () => {
+            updateSyncBadge();
+            const result = await syncOfflineQueue({ notify: false });
+            if (result.synced > 0) {
+                showFareMessage(`Connection restored: synced ${result.synced} offline fare(s).`, "success");
+            }
+        });
+
+        window.addEventListener("offline", updateSyncBadge);
     }
 
     async function initializeFareCollection() {
         resetStageSelects();
         resetPaymentSummary();
+        updateSyncBadge();
+        renderPendingQueue();
         initializeEventListeners();
         await loadRoutes();
         await refreshRecentTransactions();
+        if (navigator.onLine && getOfflineQueue().length > 0) {
+            await syncOfflineQueue({ notify: false });
+        }
     }
 
     document.addEventListener("DOMContentLoaded", initializeFareCollection);
@@ -792,6 +1124,8 @@
         loadRoutes,
         loadStages,
         calculateFare,
-        refreshRecentTransactions
+        refreshRecentTransactions,
+        syncOfflineQueue,
+        getOfflineQueue
     };
 })();
