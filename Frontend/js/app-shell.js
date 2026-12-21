@@ -5,9 +5,10 @@
     const API = window.SmartMatatuAPI;
     const AUTH = window.SmartMatatuAuth;
 
+    const AVATAR_STORAGE_KEY = "smart_matatu_avatar_v1";
+    const DEFAULT_AVATAR_URL = "../assets/default-avatar.png";
 
     // PAGE CONFIGURATION
-
 
     const PUBLIC_PAGES = [
         "login.html",
@@ -79,9 +80,172 @@
 
     };
 
+    // GREETING & AVATAR STATE
+
+    let activeGreetingUsername = "System User";
+    let greetingIntervalId = null;
+
+    function getTimeGreeting(date = new Date()) {
+
+        const hour = date.getHours();
+
+        if (hour < 12) {
+            return "Good morning";
+        }
+
+        if (hour < 17) {
+            return "Good afternoon";
+        }
+
+        return "Good evening";
+
+    }
+
+    function getSafeAvatarUrl(value) {
+
+        const raw = String(value || "").trim();
+
+        if (!raw) {
+            return "";
+        }
+
+        if (
+            /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(raw) ||
+            /^https?:\/\//i.test(raw) ||
+            raw.startsWith("/") ||
+            raw.startsWith("../")
+        ) {
+            return raw;
+        }
+
+        return "";
+
+    }
+
+    function readCachedAvatar() {
+
+        try {
+            return localStorage.getItem(AVATAR_STORAGE_KEY) || "";
+        } catch (_) {
+            return "";
+        }
+
+    }
+
+    function writeCachedAvatar(avatarUrl) {
+
+        try {
+            if (avatarUrl) {
+                localStorage.setItem(AVATAR_STORAGE_KEY, avatarUrl);
+            }
+        } catch (_) {
+            // Ignore storage quota errors
+        }
+
+    }
+
+    function getUserInitials(name) {
+
+        const cleaned = String(name || "SM").trim();
+
+        if (!cleaned) {
+            return "SM";
+        }
+
+        const parts = cleaned.split(/\s+/);
+
+        if (parts.length >= 2) {
+            return (parts[0][0] + parts[1][0]).toUpperCase();
+        }
+
+        return cleaned.slice(0, 2).toUpperCase();
+
+    }
+
+    function applyGreeting(username) {
+
+        if (username) {
+            activeGreetingUsername = String(username);
+        }
+
+        const greetingText = `${getTimeGreeting()},`;
+        const topbarUser = document.querySelector(".topbar-user");
+
+        if (topbarUser) {
+            const labelSpan = topbarUser.querySelector("span");
+            if (labelSpan) {
+                labelSpan.textContent = greetingText;
+            }
+        }
+
+        const usernameElements = [
+            "current-user-name",
+            "sidebar-user-name",
+            "logged-in-username",
+            "user-name"
+        ];
+
+        usernameElements.forEach(function (id) {
+            const element = document.getElementById(id);
+            if (element) {
+                element.textContent = activeGreetingUsername;
+            }
+        });
+
+    }
+
+    function updateAvatar(avatarUrl, fallbackName) {
+
+        const safeUrl = getSafeAvatarUrl(avatarUrl);
+        const sidebarAvatar = document.querySelector(".sidebar-user .user-avatar");
+        const initials = getUserInitials(fallbackName || activeGreetingUsername);
+
+        if (safeUrl) {
+            writeCachedAvatar(safeUrl);
+        }
+
+        if (sidebarAvatar) {
+            if (safeUrl) {
+                sidebarAvatar.innerHTML = "";
+                const img = document.createElement("img");
+                img.src = safeUrl;
+                img.alt = `${fallbackName || activeGreetingUsername} avatar`;
+                img.style.width = "100%";
+                img.style.height = "100%";
+                img.style.borderRadius = "50%";
+                img.style.objectFit = "cover";
+                img.onerror = function () {
+                    sidebarAvatar.innerHTML = `<span>${initials}</span>`;
+                };
+                sidebarAvatar.appendChild(img);
+            } else {
+                sidebarAvatar.innerHTML = `<span>${initials}</span>`;
+            }
+        }
+
+        const profilePreview = document.getElementById("profile-avatar-preview");
+        if (profilePreview && safeUrl) {
+            profilePreview.src = safeUrl;
+            profilePreview.onerror = function () {
+                profilePreview.src = DEFAULT_AVATAR_URL;
+            };
+        }
+
+    }
+
+    function startGreetingClock() {
+
+        if (greetingIntervalId) {
+            clearInterval(greetingIntervalId);
+        }
+
+        greetingIntervalId = setInterval(function () {
+            applyGreeting(activeGreetingUsername);
+        }, 60000);
+
+    }
 
     // CURRENT PAGE
-
 
     function getCurrentPage() {
 
@@ -93,9 +257,7 @@
 
     }
 
-
     // SESSION MANAGEMENT
-
 
     function getSession() {
 
@@ -118,13 +280,11 @@
 
     }
 
-
     function redirectToLogin() {
 
         window.location.replace("login.html");
 
     }
-
 
     function redirectToDashboard() {
 
@@ -132,9 +292,7 @@
 
     }
 
-
     // PAGE PROTECTION
-
 
     function protectPage() {
 
@@ -190,9 +348,7 @@
 
     }
 
-
     // USER INFORMATION
-
 
     function displayCurrentUser() {
 
@@ -215,15 +371,7 @@
             user.role ||
             "User";
 
-
-        const usernameElements = [
-
-            "current-user-name",
-            "sidebar-user-name",
-            "logged-in-username",
-            "user-name"
-
-        ];
+        activeGreetingUsername = username;
 
         const roleElements = [
 
@@ -234,19 +382,7 @@
 
         ];
 
-
-        usernameElements.forEach(function (id) {
-
-            const element = document.getElementById(id);
-
-            if (element) {
-
-                element.textContent = username;
-
-            }
-
-        });
-
+        applyGreeting(username);
 
         roleElements.forEach(function (id) {
 
@@ -260,8 +396,90 @@
 
         });
 
+        const avatarUrl =
+            getSafeAvatarUrl(user.avatar_url || user.avatarUrl) ||
+            readCachedAvatar();
+
+        updateAvatar(avatarUrl, username);
+
     }
 
+    async function hydrateUserFromBackend() {
+
+        const session = getSession();
+        if (!session.token) {
+            return;
+        }
+
+        try {
+            let payload = null;
+
+            if (API && typeof API.getMyProfile === "function") {
+                payload = await API.getMyProfile();
+            } else if (API && typeof API.apiRequest === "function") {
+                payload = await API.apiRequest("/users/me", { method: "GET" });
+            } else {
+                const res = await fetch("/api/users/me", {
+                    headers: { Authorization: `Bearer ${session.token}` }
+                });
+                if (!res.ok) {
+                    return;
+                }
+                payload = await res.json();
+            }
+
+            const remoteUser =
+                payload?.user ||
+                payload?.profile ||
+                payload?.data?.user ||
+                payload;
+
+            if (!remoteUser || typeof remoteUser !== "object") {
+                return;
+            }
+
+            const mergedUser = {
+                ...(session.user || {}),
+                ...remoteUser
+            };
+
+            if (API && typeof API.setCurrentUser === "function") {
+                API.setCurrentUser(mergedUser);
+            }
+
+            const displayName =
+                mergedUser.username ||
+                mergedUser.name ||
+                activeGreetingUsername;
+
+            applyGreeting(displayName);
+
+            const roleElements = [
+                "current-user-role",
+                "sidebar-user-role",
+                "logged-in-user-role",
+                "user-role"
+            ];
+
+            if (mergedUser.role) {
+                roleElements.forEach(function (id) {
+                    const element = document.getElementById(id);
+                    if (element) {
+                        element.textContent = formatRole(mergedUser.role);
+                    }
+                });
+            }
+
+            const avatarUrl =
+                getSafeAvatarUrl(mergedUser.avatar_url || mergedUser.avatarUrl) ||
+                readCachedAvatar();
+
+            updateAvatar(avatarUrl, displayName);
+        } catch (_) {
+            // Keep cached/session user values when offline or unreachable
+        }
+
+    }
 
     function formatRole(role) {
 
@@ -277,9 +495,7 @@
 
     }
 
-
     // SIDEBAR POSITION HELPERS
-
 
     function getSidebarNavigation() {
 
@@ -288,7 +504,6 @@
         );
 
     }
-
 
     function findManagementHeading(navigation) {
 
@@ -315,7 +530,6 @@
 
     }
 
-
     function ensurePosition(element, anchor, position) {
 
         if (!element || !anchor || !anchor.parentNode || element === anchor) {
@@ -336,10 +550,8 @@
 
     }
 
-
     // FINANCE & REPORTS NAVIGATION
     // FIXED POSITION: IMMEDIATELY AFTER REVENUE REPORTS
-
 
     function configureFinanceNavigation() {
 
@@ -390,10 +602,8 @@
 
     }
 
-
     // FLEET & ROUTES NAVIGATION
     // FIXED POSITION: IMMEDIATELY UNDER MANAGEMENT
-
 
     function configureFleetNavigation() {
 
@@ -442,10 +652,8 @@
 
     }
 
-
     // ROUTE MANAGEMENT NAVIGATION
     // FIXED POSITION: IMMEDIATELY AFTER FLEET & ROUTES
-
 
     function configureRouteNavigation() {
 
@@ -507,10 +715,8 @@
 
     }
 
-
     // CONDUCTOR PERFORMANCE NAVIGATION
     // FIXED POSITION: IMMEDIATELY AFTER ROUTE MANAGEMENT
-
 
     function configureConductorPerformanceNavigation() {
 
@@ -569,9 +775,7 @@
 
     }
 
-
     // NOTIFICATION NAVIGATION
-
 
     function configureNotificationNavigation() {
 
@@ -587,12 +791,10 @@
 
         }
 
-
         // Check whether Notifications already exists.
         let notificationLink = navigation.querySelector(
             '[data-page="notifications"], a[href="notifications.html"]'
         );
-
 
         // Create Notifications if it does not exist.
         if (!notificationLink) {
@@ -627,7 +829,6 @@
 
         }
 
-
         // Ensure the notification badge exists.
         let badge = notificationLink.querySelector(
             "#notification-nav-badge"
@@ -652,7 +853,6 @@
 
         }
 
-
         // Keep Notifications immediately after Transactions.
         const transactionsLink = navigation.querySelector(
             '[href="transactions.html"], [data-page="transactions"]'
@@ -670,9 +870,7 @@
 
     }
 
-
     // NOTIFICATION BADGE
-
 
     function updateNotificationBadge(count) {
 
@@ -691,7 +889,6 @@
             Number(count) || 0
         );
 
-
         if (unreadCount === 0) {
 
             badge.textContent = "";
@@ -707,7 +904,6 @@
 
         }
 
-
         badge.textContent = unreadCount > 99
             ? "99+"
             : String(unreadCount);
@@ -721,14 +917,11 @@
 
     }
 
-
     // NOTIFICATION POLLING
-
 
     let notificationPollingInterval = null;
 
     let notificationRequestInProgress = false;
-
 
     function getAuthTokenSafely() {
 
@@ -741,7 +934,6 @@
         return API.getAuthToken();
 
     }
-
 
     async function refreshNotificationBadge() {
 
@@ -795,7 +987,6 @@
 
     }
 
-
     function startNotificationPolling() {
 
         if (notificationPollingInterval) {
@@ -807,7 +998,6 @@
         // Get the initial unread count.
         refreshNotificationBadge();
 
-
         // Refresh every 30 seconds.
         notificationPollingInterval = setInterval(
             refreshNotificationBadge,
@@ -816,9 +1006,7 @@
 
     }
 
-
     // GENERAL NAVIGATION CONFIGURATION
-
 
     function configureNavigation() {
 
@@ -833,7 +1021,6 @@
         const isAdmin =
             session.user.role === "admin";
 
-
         // User Management: Admin only.
         const usersLinks = document.querySelectorAll(
             '[href="users.html"], [data-page="users"]'
@@ -844,7 +1031,6 @@
             link.style.display = isAdmin ? "" : "none";
 
         });
-
 
         // Route, Fleet, Conductor Performance & Finance Management: available to all authenticated roles.
         const authenticatedLinks = document.querySelectorAll(
@@ -859,7 +1045,6 @@
             link.style.display = "";
 
         });
-
 
         // Highlight the current page.
         const currentPage = getCurrentPage();
@@ -886,7 +1071,6 @@
 
                 .toLowerCase();
 
-
             if (linkPage === currentPage) {
 
                 link.classList.add("active");
@@ -910,9 +1094,7 @@
 
     }
 
-
     // LOGOUT CONFIGURATION
-
 
     function configureLogout() {
 
@@ -928,7 +1110,6 @@
 
                     event.preventDefault();
 
-
                     if (
                         AUTH &&
                         typeof AUTH.logoutUser === "function"
@@ -939,7 +1120,6 @@
                         return;
 
                     }
-
 
                     if (API) {
 
@@ -958,9 +1138,7 @@
 
     }
 
-
     // APPLICATION INITIALIZATION
-
 
     function initializeApplicationShell() {
 
@@ -974,7 +1152,6 @@
 
         }
 
-
         // First protect the current page.
         const isProtectedPage = protectPage();
 
@@ -984,42 +1161,34 @@
 
         }
 
-
-        // Display the logged-in user.
+        // Display the logged-in user and start AM/PM clock.
         displayCurrentUser();
-
+        startGreetingClock();
+        hydrateUserFromBackend();
 
         // Configure Notifications.
         configureNotificationNavigation();
 
-
         // Configure Finance & Reports right after Revenue Reports.
         configureFinanceNavigation();
-
 
         // Configure Fleet & Routes right under MANAGEMENT.
         configureFleetNavigation();
 
-
         // Configure Route Management right after Fleet & Routes.
         configureRouteNavigation();
-
 
         // Configure Conductor Performance right after Route Management.
         configureConductorPerformanceNavigation();
 
-
         // Configure general navigation and active links.
         configureNavigation();
-
 
         // Configure logout.
         configureLogout();
 
-
         // Start notification polling.
         startNotificationPolling();
-
 
         console.log(
             "Smart Matatu application shell initialized:",
@@ -1028,18 +1197,14 @@
 
     }
 
-
     // INITIALIZATION EVENT
-
 
     document.addEventListener(
         "DOMContentLoaded",
         initializeApplicationShell
     );
 
-
     // PUBLIC APPLICATION SHELL METHODS
-
 
     window.SmartMatatuAppShell = {
 
@@ -1050,6 +1215,10 @@
         protectPage: protectPage,
 
         displayCurrentUser: displayCurrentUser,
+
+        applyGreeting: applyGreeting,
+
+        updateAvatar: updateAvatar,
 
         configureNavigation: configureNavigation,
 
@@ -1077,6 +1246,5 @@
             updateNotificationBadge
 
     };
-
 
 })();

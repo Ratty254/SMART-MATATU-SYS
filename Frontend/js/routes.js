@@ -26,6 +26,10 @@ const verificationFilter = document.getElementById(
     "verification-filter"
 );
 
+const saccoFilterSelect = document.getElementById(
+    "sacco-filter"
+);
+
 const refreshRoutesButton = document.getElementById(
     "refresh-routes-button"
 );
@@ -37,6 +41,8 @@ const routesMessageElement = document.getElementById(
 const routesLastUpdatedElement = document.getElementById(
     "routes-last-updated"
 );
+
+const DEFAULT_AVATAR_URL = "../assets/default-avatar.png";
 
 let registeredRoutes = [];
 let routeStagesMap = {};
@@ -58,6 +64,22 @@ function escapeRouteHTML(value) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+}
+
+function getSafeAvatarUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw) {
+        return "";
+    }
+    if (
+        /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(raw) ||
+        /^https?:\/\//i.test(raw) ||
+        raw.startsWith("/") ||
+        raw.startsWith("../")
+    ) {
+        return raw;
+    }
+    return "";
 }
 
 function showRoutesMessage(message, type = "info") {
@@ -91,6 +113,44 @@ function getRouteStatus(route) {
     return String(
         route.status || "unknown"
     ).trim().toLowerCase();
+}
+
+function getSaccoKey(route) {
+    return String(route.sacco_code || route.sacco_name || "").trim();
+}
+
+function populateSaccoFilter() {
+    if (!saccoFilterSelect) {
+        return;
+    }
+
+    const previousValue = saccoFilterSelect.value;
+    const saccoMap = new Map();
+
+    registeredRoutes.forEach(route => {
+        const key = getSaccoKey(route);
+        if (!key) {
+            return;
+        }
+        const label = route.sacco_name && route.sacco_code
+            ? `${route.sacco_code} — ${route.sacco_name}`
+            : (route.sacco_name || route.sacco_code);
+        saccoMap.set(key.toLowerCase(), { value: key, label });
+    });
+
+    const options = ['<option value="all">All SACCOs / Fleets</option>'];
+    [...saccoMap.values()]
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .forEach(item => {
+            options.push(
+                `<option value="${escapeRouteHTML(item.value)}">${escapeRouteHTML(item.label)}</option>`
+            );
+        });
+
+    saccoFilterSelect.innerHTML = options.join("");
+    if (previousValue && [...saccoFilterSelect.options].some(opt => opt.value === previousValue)) {
+        saccoFilterSelect.value = previousValue;
+    }
 }
 
 function updateRouteStatistics() {
@@ -278,7 +338,7 @@ function getRouteActions(route) {
 function renderStagesSummary(routeId) {
     const stages = routeStagesMap[routeId];
     if (!Array.isArray(stages) || stages.length === 0) {
-        return "<small style=\"color: #777;\">Stages loading...</small>";
+        return '<small style="color: #777;">Stages loading...</small>';
     }
 
     const ordered = [...stages]
@@ -286,6 +346,28 @@ function renderStagesSummary(routeId) {
         .map(s => escapeRouteHTML(s.stop_name));
 
     return `<small style="color: #444;">${ordered.join(" → ")}</small>`;
+}
+
+function renderSaccoCell(route) {
+    const saccoName = escapeRouteHTML(route.sacco_name || route.sacco_code || "N/A");
+    const saccoCode = route.sacco_code && route.sacco_name
+        ? `<div><small style="color: #666;">${escapeRouteHTML(route.sacco_code)}</small></div>`
+        : "";
+    const avatarUrl = getSafeAvatarUrl(route.sacco_avatar_url || route.avatar_url);
+
+    const avatarMarkup = avatarUrl
+        ? `<img src="${escapeRouteHTML(avatarUrl)}" alt="${saccoName}" style="width:24px;height:24px;border-radius:50%;object-fit:cover;flex-shrink:0;" onerror="this.src='${DEFAULT_AVATAR_URL}';">`
+        : "";
+
+    return `
+        <div style="display:flex;align-items:center;gap:8px;">
+            ${avatarMarkup}
+            <div>
+                <div>${saccoName}</div>
+                ${saccoCode}
+            </div>
+        </div>
+    `;
 }
 
 function renderRoutesTable() {
@@ -301,11 +383,21 @@ function renderRoutesTable() {
         ? verificationFilter.value.toLowerCase()
         : "all";
 
+    const selectedSacco = saccoFilterSelect
+        ? saccoFilterSelect.value.trim().toLowerCase()
+        : "all";
+
     let filteredRoutes = [...registeredRoutes];
 
     if (selectedStatus !== "all") {
         filteredRoutes = filteredRoutes.filter(route =>
             getVerificationStatus(route) === selectedStatus
+        );
+    }
+
+    if (selectedSacco && selectedSacco !== "all") {
+        filteredRoutes = filteredRoutes.filter(route =>
+            getSaccoKey(route).toLowerCase() === selectedSacco
         );
     }
 
@@ -344,7 +436,6 @@ function renderRoutesTable() {
         const routeName = escapeRouteHTML(route.route_name || "Unnamed Route");
         const origin = escapeRouteHTML(route.origin || "N/A");
         const destination = escapeRouteHTML(route.destination || "N/A");
-        const saccoName = escapeRouteHTML(route.sacco_name || route.sacco_code || "N/A");
         const routeStatus = escapeRouteHTML(getRouteStatus(route));
         const verificationStatus = getVerificationStatus(route);
 
@@ -368,7 +459,7 @@ function renderRoutesTable() {
                 </td>
 
                 <td>
-                    ${saccoName}
+                    ${renderSaccoCell(route)}
                 </td>
 
                 <td>
@@ -428,6 +519,7 @@ async function loadRoutes() {
         const routes = await window.SmartMatatuAPI.getRoutes();
         registeredRoutes = Array.isArray(routes) ? routes : [];
 
+        populateSaccoFilter();
         updateRouteStatistics();
         renderRoutesTable();
 
@@ -610,6 +702,12 @@ if (routeSearchInput) {
 
 if (verificationFilter) {
     verificationFilter.addEventListener("change", () => {
+        renderRoutesTable();
+    });
+}
+
+if (saccoFilterSelect) {
+    saccoFilterSelect.addEventListener("change", () => {
         renderRoutesTable();
     });
 }

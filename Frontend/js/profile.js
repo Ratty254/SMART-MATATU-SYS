@@ -1,6 +1,5 @@
 "use strict";
 
-
 (function () {
     const API = window.SmartMatatuAPI;
 
@@ -9,8 +8,18 @@
         return;
     }
 
+    const AVATAR_STORAGE_KEY = "smart_matatu_avatar_v1";
+    const DEFAULT_AVATAR_URL = "../assets/default-avatar.png";
+    const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+    const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
     const elements = {
         avatar: document.getElementById("profile-avatar"),
+        avatarPreview: document.getElementById("profile-avatar-preview"),
+        avatarFileInput: document.getElementById("avatar-file-input"),
+        changeAvatarButton: document.getElementById("change-avatar-btn"),
+        avatarStatusMessage: document.getElementById("avatar-status-message"),
+
         displayName: document.getElementById("profile-display-name"),
         emailDisplay: document.getElementById("profile-email-display"),
         status: document.getElementById("profile-status"),
@@ -35,8 +44,6 @@
     };
 
     let currentProfile = null;
-
-
 
     function getValue(object, keys, fallback = "") {
         if (!object || typeof object !== "object") {
@@ -132,6 +139,45 @@
             : "active";
     }
 
+    function getSafeAvatarUrl(profile) {
+        const raw = String(
+            getValue(profile, ["avatar_url", "avatarUrl"], "")
+        ).trim();
+
+        if (!raw) {
+            return "";
+        }
+
+        if (
+            /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(raw) ||
+            /^https?:\/\//i.test(raw) ||
+            raw.startsWith("/") ||
+            raw.startsWith("../")
+        ) {
+            return raw;
+        }
+
+        return "";
+    }
+
+    function readCachedAvatar() {
+        try {
+            return localStorage.getItem(AVATAR_STORAGE_KEY) || "";
+        } catch (_) {
+            return "";
+        }
+    }
+
+    function writeCachedAvatar(avatarUrl) {
+        try {
+            if (avatarUrl) {
+                localStorage.setItem(AVATAR_STORAGE_KEY, avatarUrl);
+            }
+        } catch (_) {
+            // Ignore storage quota errors
+        }
+    }
+
     function formatDate(value) {
         if (!value) {
             return "Not available";
@@ -150,7 +196,6 @@
         });
     }
 
-    
     function showMessage(message, type = "info") {
         if (!elements.message) {
             return;
@@ -177,7 +222,15 @@
         elements.message.className = "message-box";
     }
 
-    
+    function setAvatarStatus(text, isError = false) {
+        if (!elements.avatarStatusMessage) {
+            return;
+        }
+
+        elements.avatarStatusMessage.textContent = text;
+        elements.avatarStatusMessage.style.color = isError ? "#b91c1c" : "";
+    }
+
     function setButtonLoading(button, loading, loadingText, normalText) {
         if (!button) {
             return;
@@ -187,7 +240,44 @@
         button.textContent = loading ? loadingText : normalText;
     }
 
-    
+    function renderAvatar(avatarUrl, username) {
+        const initial = String(username || "U").charAt(0).toUpperCase();
+
+        if (elements.avatar) {
+            if (avatarUrl) {
+                elements.avatar.innerHTML = "";
+                const img = document.createElement("img");
+                img.src = avatarUrl;
+                img.alt = `${username} profile picture`;
+                img.style.width = "100%";
+                img.style.height = "100%";
+                img.style.borderRadius = "50%";
+                img.style.objectFit = "cover";
+                img.onerror = () => {
+                    elements.avatar.textContent = initial;
+                };
+                elements.avatar.appendChild(img);
+            } else {
+                elements.avatar.textContent = initial;
+            }
+        }
+
+        if (elements.avatarPreview) {
+            elements.avatarPreview.src = avatarUrl || DEFAULT_AVATAR_URL;
+            elements.avatarPreview.onerror = () => {
+                elements.avatarPreview.src = DEFAULT_AVATAR_URL;
+            };
+        }
+
+        if (
+            avatarUrl &&
+            window.SmartMatatuAppShell &&
+            typeof window.SmartMatatuAppShell.updateAvatar === "function"
+        ) {
+            window.SmartMatatuAppShell.updateAvatar(avatarUrl);
+        }
+    }
+
     function displayProfile(profile) {
         if (!profile) {
             return;
@@ -199,11 +289,13 @@
         const userId = getUserId(profile);
         const createdAt = getCreatedAt(profile);
         const status = getStatus(profile);
+        const avatarUrl = getSafeAvatarUrl(profile) || readCachedAvatar();
 
-        if (elements.avatar) {
-            elements.avatar.textContent =
-                username.charAt(0).toUpperCase();
+        if (avatarUrl) {
+            writeCachedAvatar(avatarUrl);
         }
+
+        renderAvatar(avatarUrl, username);
 
         if (elements.displayName) {
             elements.displayName.textContent = username;
@@ -252,13 +344,107 @@
         }
     }
 
-   
+    async function persistAvatar(avatarUrl) {
+        const token =
+            localStorage.getItem("token") ||
+            localStorage.getItem("smart_matatu_token");
+
+        if (typeof API.updateMyAvatar === "function") {
+            return API.updateMyAvatar({ avatar_url: avatarUrl });
+        }
+
+        const response = await API.apiRequest("/users/me/avatar", {
+            method: "PATCH",
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            body: { avatar_url: avatarUrl }
+        });
+
+        return response;
+    }
+
+    async function handleAvatarChange() {
+        const file = elements.avatarFileInput?.files?.[0];
+        if (!file) {
+            return;
+        }
+
+        clearMessage();
+
+        if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
+            setAvatarStatus("Select a PNG, JPG, or WEBP image.", true);
+            showMessage("Select a PNG, JPG, or WEBP image.", "error");
+            return;
+        }
+
+        if (file.size > MAX_AVATAR_BYTES) {
+            setAvatarStatus("Image must be 2 MB or smaller.", true);
+            showMessage("Profile picture must be 2 MB or smaller.", "error");
+            return;
+        }
+
+        const username = getUsername(currentProfile);
+        const reader = new FileReader();
+
+        reader.onload = async () => {
+            const dataUrl = String(reader.result || "");
+            if (!dataUrl) {
+                setAvatarStatus("Could not read selected image.", true);
+                return;
+            }
+
+            writeCachedAvatar(dataUrl);
+            renderAvatar(dataUrl, username);
+
+            if (elements.changeAvatarButton) {
+                elements.changeAvatarButton.disabled = true;
+            }
+
+            try {
+                await persistAvatar(dataUrl);
+
+                currentProfile = {
+                    ...(currentProfile || {}),
+                    avatar_url: dataUrl
+                };
+
+                const storedUser = API.getCurrentUser() || {};
+                API.setCurrentUser({
+                    ...storedUser,
+                    ...currentProfile
+                });
+
+                setAvatarStatus("Profile picture updated.");
+                showMessage("Your profile picture has been updated.", "success");
+            } catch (error) {
+                console.error("Avatar upload failed:", error);
+                if (!navigator.onLine) {
+                    setAvatarStatus("Offline: saved locally on this browser.");
+                    showMessage(
+                        "Offline: profile picture saved locally and will persist on this browser.",
+                        "info"
+                    );
+                } else {
+                    setAvatarStatus(`Saved locally; server sync failed (${error.message}).`, true);
+                    showMessage(
+                        error.message || "Profile picture saved locally, but server sync failed.",
+                        "error"
+                    );
+                }
+            } finally {
+                if (elements.changeAvatarButton) {
+                    elements.changeAvatarButton.disabled = false;
+                }
+            }
+        };
+
+        reader.readAsDataURL(file);
+    }
+
     async function loadProfile() {
         try {
             clearMessage();
 
             const response = await API.getMyProfile();
-
             const profile = getProfileFromResponse(response);
 
             if (!profile || !getValue(profile, ["id", "user_id"], null)) {
@@ -268,20 +454,22 @@
             }
 
             currentProfile = profile;
-
             displayProfile(profile);
 
             const storedUser = API.getCurrentUser() || {};
-
             const updatedUser = {
                 ...storedUser,
                 ...profile
             };
 
             API.setCurrentUser(updatedUser);
-
         } catch (error) {
             console.error("Profile loading failed:", error);
+
+            const cachedAvatar = readCachedAvatar();
+            if (cachedAvatar) {
+                renderAvatar(cachedAvatar, getUsername(API.getCurrentUser() || {}));
+            }
 
             showMessage(
                 error.message || "Unable to load your profile.",
@@ -290,7 +478,6 @@
         }
     }
 
-    
     async function updateProfile(event) {
         event.preventDefault();
 
@@ -376,7 +563,6 @@
                 "Your profile has been updated successfully.",
                 "success"
             );
-
         } catch (error) {
             console.error("Profile update failed:", error);
 
@@ -384,7 +570,6 @@
                 error.message || "Unable to update your profile.",
                 "error"
             );
-
         } finally {
             setButtonLoading(
                 elements.saveProfileButton,
@@ -395,7 +580,6 @@
         }
     }
 
-    
     async function changePassword(event) {
         event.preventDefault();
 
@@ -464,7 +648,6 @@
                 "Your password has been changed successfully.",
                 "success"
             );
-
         } catch (error) {
             console.error("Password change failed:", error);
 
@@ -472,7 +655,6 @@
                 error.message || "Unable to change your password.",
                 "error"
             );
-
         } finally {
             setButtonLoading(
                 elements.changePasswordButton,
@@ -483,9 +665,17 @@
         }
     }
 
-    
-
     function initializeEventListeners() {
+        elements.changeAvatarButton?.addEventListener(
+            "click",
+            () => elements.avatarFileInput?.click()
+        );
+
+        elements.avatarFileInput?.addEventListener(
+            "change",
+            handleAvatarChange
+        );
+
         elements.profileForm?.addEventListener(
             "submit",
             updateProfile
@@ -496,7 +686,6 @@
             changePassword
         );
     }
-
 
     function initializeProfilePage() {
         initializeEventListeners();
@@ -513,5 +702,4 @@
         updateProfile,
         changePassword
     };
-
 })();
