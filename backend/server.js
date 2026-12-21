@@ -29,7 +29,7 @@ const frontendDir = path.join(__dirname, "..", "frontend");
 const pagesDir = path.join(frontendDir, "pages");
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "4mb" }));
 app.use(express.static(frontendDir));
 app.use(express.static(pagesDir));
 
@@ -93,6 +93,7 @@ function publicUser(user) {
         role: user.role,
         status: user.status || "active",
         sacco_id: user.sacco_id ?? null,
+        avatar_url: user.avatar_url || null,
         created_at: user.created_at
     };
 }
@@ -191,23 +192,25 @@ db.exec(`
         role TEXT NOT NULL
             CHECK (role IN ('conductor', 'sacco_manager', 'admin')),
         email TEXT,
+        avatar_url TEXT,
         status TEXT NOT NULL DEFAULT 'active',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
 `);
 
 addColumnIfMissing("users", "email", "TEXT");
+addColumnIfMissing("users", "avatar_url", "TEXT");
 addColumnIfMissing("users", "status", "TEXT NOT NULL DEFAULT 'active'");
 addColumnIfMissing("users", "sacco_id", "INTEGER");
 
 const findUserByUsername = db.prepare(`
-    SELECT id, username, password_hash, email, role, status, sacco_id, created_at
+    SELECT id, username, password_hash, email, avatar_url, role, status, sacco_id, created_at
     FROM users
     WHERE username = ?
 `);
 
 const findUserById = db.prepare(`
-    SELECT id, username, password_hash, email, role, status, sacco_id, created_at
+    SELECT id, username, password_hash, email, avatar_url, role, status, sacco_id, created_at
     FROM users
     WHERE id = ?
 `);
@@ -224,7 +227,7 @@ const insertUser = db.prepare(`
 `);
 
 const getAllUsers = db.prepare(`
-    SELECT id, username, email, role, status, sacco_id, created_at
+    SELECT id, username, email, avatar_url, role, status, sacco_id, created_at
     FROM users
     ORDER BY created_at DESC, id DESC
 `);
@@ -1474,6 +1477,60 @@ app.patch("/api/users/me", authenticateToken, (req, res) => {
         return res.status(500).json({
             status: "error",
             message: "Could not update your profile."
+        });
+    }
+});
+
+app.patch("/api/users/me/avatar", authenticateToken, (req, res) => {
+    const rawAvatar = req.body?.avatar_url;
+
+    if (typeof rawAvatar !== "string" || !rawAvatar.trim()) {
+        return res.status(400).json({
+            status: "error",
+            message: "A valid avatar_url is required."
+        });
+    }
+
+    const avatarUrl = rawAvatar.trim();
+    const isAllowedAvatar =
+        /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(avatarUrl) ||
+        /^https?:\/\/[^\s]+$/i.test(avatarUrl) ||
+        /^(\/|\.\.\/)[^\s]+$/.test(avatarUrl);
+
+    if (!isAllowedAvatar) {
+        return res.status(400).json({
+            status: "error",
+            message: "Unsupported avatar format. Use PNG, JPG, WEBP, or an HTTP(S) URL."
+        });
+    }
+
+    if (avatarUrl.length > 3_000_000) {
+        return res.status(413).json({
+            status: "error",
+            message: "Avatar payload is too large."
+        });
+    }
+
+    try {
+        db.prepare(`
+            UPDATE users
+            SET avatar_url = ?
+            WHERE id = ?
+        `).run(avatarUrl, req.user.id);
+
+        const updatedUser = findUserById.get(req.user.id);
+
+        return res.json({
+            status: "success",
+            message: "Profile picture updated successfully.",
+            avatar_url: updatedUser.avatar_url,
+            user: publicUser(updatedUser)
+        });
+    } catch (error) {
+        console.error("Avatar update failed:", error);
+        return res.status(500).json({
+            status: "error",
+            message: "Could not update your profile picture."
         });
     }
 });
@@ -4776,3 +4833,4 @@ function shutdown() {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
